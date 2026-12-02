@@ -198,7 +198,8 @@ public static class Launcher
             Register(WatchTask, TaskXml(exe, "--minimized", true));
             Register(BootTask, TaskXml(exe, "--background", false, atBoot: true));   // continues a crashed run at the lock screen
         }
-        else foreach (var n in new[] { WatchTask, BootTask }) if (TaskExists(n)) Schtasks($"/Delete /TN \"{n}\" /F", out _);
+        else foreach (var n in new[] { WatchTask, BootTask })
+            if (TaskExists(n) && Schtasks($"/Delete /TN \"{n}\" /F", out var o) != 0) throw new Exception(T("Could not delete the task: {0}", o.Trim()));
     }
 
     public static string Uninstall()

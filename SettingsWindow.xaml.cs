@@ -9,6 +9,8 @@ namespace CurveScope;
 public partial class SettingsWindow : Window
 {
     public Settings Result { get; private set; }
+    readonly string _language;   // chosen in the main window (top right)
+    bool _watchWas;
 
     public SettingsWindow(Settings s)
     {
@@ -29,9 +31,7 @@ public partial class SettingsWindow : Window
         Notify.Checked += (_, _) => NotifyLoad.IsEnabled = true;
         Notify.Unchecked += (_, _) => NotifyLoad.IsEnabled = false;
         NotifyLoad.IsEnabled = s.Notify;
-        foreach (var (code, name) in Languages)
-            LangSeg.Children.Add(new RadioButton { Style = (Style)FindResource("Seg"), GroupName = "lang", Content = code == "auto" ? T("System default") : name, Tag = code });
-        Select(LangSeg, s.Language ?? "auto");
+        _language = s.Language;
         RefreshInstall();
     }
 
@@ -48,10 +48,10 @@ public partial class SettingsWindow : Window
     {
         bool inst = false, watch = false;
         try { inst = Launcher.Installed; watch = Launcher.WatchRegistered; } catch { }
-        InstallState.Text = inst ? T("Installed ({0}). Start CurveScope from the desktop or Start menu shortcut and no prompt appears.", Launcher.InstallDir) : T("Not installed");
-        InstallBtn.Content = inst ? T("Reinstall (copy this version)") : T("Install");
+        InstallState.Text = inst ? T("Installed. Started from its shortcut, CurveScope opens without the prompt.") : T("Not installed. Copies CurveScope to Program Files and adds shortcuts that open it without the prompt.");
+        InstallBtn.Content = inst ? T("Reinstall") : T("Install");
         UninstallBtn.IsEnabled = inst || watch;
-        WatchLogon.IsChecked = watch;
+        WatchLogon.IsChecked = _watchWas = watch;
     }
 
     void Install_Click(object sender, RoutedEventArgs e)
@@ -70,13 +70,6 @@ public partial class SettingsWindow : Window
         RefreshInstall();
     }
 
-    void WatchLogon_Click(object sender, RoutedEventArgs e)
-    {
-        try { Launcher.SetWatch(WatchLogon.IsChecked == true); }
-        catch (Exception ex) { MessageBox.Show(this, T("Could not change this setting.") + "\n\n" + ex.Message, "CurveScope", MessageBoxButton.OK, MessageBoxImage.Warning); }
-        RefreshInstall();
-    }
-
     void OpenData_Click(object sender, RoutedEventArgs e)
     {
         try { System.IO.Directory.CreateDirectory(Store.Folder); Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Store.Folder}\"") { UseShellExecute = true }); } catch { }
@@ -84,6 +77,10 @@ public partial class SettingsWindow : Window
 
     void Save_Click(object sender, RoutedEventArgs e)
     {
+        // start at sign-in is a Windows task: changed here, with everything else, when Save is pressed
+        if ((WatchLogon.IsChecked == true) != _watchWas)
+            try { Launcher.SetWatch(WatchLogon.IsChecked == true); }
+            catch (Exception ex) { MessageBox.Show(this, T("Could not change this setting.") + "\n\n" + ex.Message, "CurveScope", MessageBoxButton.OK, MessageBoxImage.Warning); }
         Result = new Settings
         {
             SearchSeconds = Value(TimeSeg, 60),
@@ -97,7 +94,7 @@ public partial class SettingsWindow : Window
             NotifyOtherLoad = NotifyLoad.IsChecked == true,
             TrayOnMinimize = Tray.IsChecked == true,
             AutoResume = AutoResume.IsChecked == true,
-            Language = Value(LangSeg) ?? "auto"
+            Language = _language
         };
         DialogResult = true;
     }

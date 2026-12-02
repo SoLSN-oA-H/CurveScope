@@ -33,7 +33,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         // Language first (the data folder can be redirected by the test switches below, so read it after them)
-        string dataArg = e.Args.Length >= 3 && e.Args[0] is "--ui-snapshot" or "--load-test" or "--logic-test" or "--induce-test" or "--autotune-test" or "--verify-test" ? e.Args[2] : null;
+        string dataArg = e.Args.Length >= 3 && e.Args[0] is "--ui-snapshot" or "--settings-snapshot" or "--load-test" or "--logic-test" or "--induce-test" or "--autotune-test" or "--verify-test" ? e.Args[2] : null;
         if (dataArg != null) Environment.SetEnvironmentVariable("CURVESCOPE_DATA", dataArg);
         var store = Store.Load();
         string lang = Environment.GetEnvironmentVariable("CURVESCOPE_LANG") ?? store.Settings.Language;
@@ -42,9 +42,12 @@ public partial class App : Application
         Theme.Apply(Resources);   // light or dark like Windows apps, before any window opens
         CurveScope.MainWindow.PreloadedStore = store;
 
+        // the screen check runs from a script while the user may be using the PC: never put an error box on their screen
+        bool quietErrors = e.Args.Length >= 1 && e.Args[0] == "--settings-snapshot";
         DispatcherUnhandledException += (_, a) =>
         {
             CurveScope.MainWindow.FileLog("UI error: " + a.Exception);
+            if (quietErrors) { a.Handled = true; Environment.Exit(3); }
             MessageBox.Show(a.Exception.ToString(), "CurveScope error", MessageBoxButton.OK, MessageBoxImage.Error);
             a.Handled = true;
         };
@@ -72,7 +75,7 @@ public partial class App : Application
         if (e.Args.Length == 0) CurveScope.MainWindow.StartupNote = Launcher.UpdateInstalled(out updatedInstall);
         // the logic test and the screenshot change no hardware value; without administrator rights they cannot even open the driver,
         // so they run next to the app and never touch its single-instance lock (taking it would lock the real app out)
-        bool logicOnly = e.Args.Length >= 3 && e.Args[0] is "--logic-test" or "--ui-snapshot" && !CurveScope.Sensors.CpuSensors.IsAdmin;
+        bool logicOnly = e.Args.Length >= 3 && e.Args[0] is "--logic-test" or "--ui-snapshot" or "--settings-snapshot" && !CurveScope.Sensors.CpuSensors.IsAdmin;
         bool first = true;
         if (!logicOnly)
         {
@@ -154,6 +157,19 @@ public partial class App : Application
             CurveScope.MainWindow.Background = true;
             CurveScope.MainWindow.NoDialogs = true;
             CurveScope.MainWindow.StartMinimized = true;
+        }
+        // 動作確認用: --settings-snapshot <画像> <データフォルダ>  (設定画面を画面の外に開いて画像にするだけ。何も変更しない)
+        if (e.Args.Length >= 3 && e.Args[0] == "--settings-snapshot")
+        {
+            var sw = new SettingsWindow(store.Settings) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -30000, Top = -30000, ShowActivated = false, Height = 1500 };
+            try
+            {
+                sw.Show();
+                CurveScope.MainWindow.SnapshotOf(sw, e.Args[1]);
+                sw.Close();
+            }
+            catch (Exception ex) { File.WriteAllText(e.Args[1] + ".error.txt", ex.ToString()); Environment.Exit(3); }
+            Shutdown(); return;
         }
         // 動作確認用: --ui-snapshot <画像> <データフォルダ>  (記録を読み込んだ画面を画像にする。テストは実行しない)
         if (e.Args.Length >= 3 && e.Args[0] == "--ui-snapshot")

@@ -61,10 +61,14 @@ public partial class MainWindow
 
     void Snapshot(string path) => SnapshotOf(this, path);
 
-    static void SnapshotOf(Window w, string path)
+    internal static void SnapshotOf(Window w, string path)
     {
         w.UpdateLayout();
         var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)w.ActualWidth, (int)w.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        // the window's own background is not part of its content: paint it first, or the image is transparent there
+        var bg = new DrawingVisual();
+        using (var dc = bg.RenderOpen()) dc.DrawRectangle(w.Background, null, new Rect(0, 0, w.ActualWidth, w.ActualHeight));
+        bmp.Render(bg);
         bmp.Render((Visual)w.Content);
         var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
         enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
