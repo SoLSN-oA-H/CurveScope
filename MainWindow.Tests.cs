@@ -561,8 +561,13 @@ public partial class MainWindow
             w.SuspectCore = 1; w.SuspectValue = -24; w.SuspectLoad = "T-1";
             HandleCrash(CrashKind.PcCrash, new Pending { Core = -1, Load = "T-2", Started = DateTime.Now }, w);
             bool other = w.Cores.Select(c => c.Value).SequenceEqual(Plus(start, -1, 2));
+            // one value for all cores: every core moves anyway, so the crash is not blamed on one core
+            var u = NewVerify(Enumerable.Repeat(-24, n).ToArray(), Enumerable.Repeat(-24, n).ToArray(), "Bios");
+            u.Uniform = true; u.SuspectCore = 1; u.SuspectValue = -24; u.SuspectLoad = "T-1";
+            HandleCrash(CrashKind.PcCrash, new Pending { Core = -1, Load = "T-1", Started = DateTime.Now }, u);
+            other &= u.Cores.All(c => c.Value == -22) && u.Cores[1].FailedAt == null && !u.SuspectCrashed;
             Check(err && one && all && pass && other,
-                $"Validation crash after an error: error → C2 -23 suspect={err}; crash → only C2 +2={one}; 2nd crash → every core +2 (no hold)={all}; pass clears={pass}; crash in another test → every core={other} [{string.Join(",", v.Cores.Select(c => c.Value))}]");
+                $"Validation crash after an error: error → C2 -23 suspect={err}; crash → only C2 +2={one}; 2nd crash → every core +2 (no hold)={all}; pass clears={pass}; crash in another test or with one value for all cores → every core={other} [{string.Join(",", v.Cores.Select(c => c.Value))}]");
         }
 
         // 3c) Validation all-core order: the tests that failed most often on this PC first (tuning failures count for the matching
@@ -598,6 +603,13 @@ public partial class MainWindow
             Check(c0.SequenceEqual(new[] { _cores[0].LogicalProcessors[1] }) && c1.SequenceEqual(new[] { _cores[1].LogicalProcessors[0] })
                   && c0b.SequenceEqual(_cores[0].LogicalProcessors) && c1f.SequenceEqual(_cores[1].LogicalProcessors),
                 $"Logical CPUs: Core0 1T=[{string.Join(",", c0)}] Core1 1T=[{string.Join(",", c1)}] Core0 2T=[{string.Join(",", c0b)}] Core1 float=[{string.Join(",", c1f)}]");
+        }
+
+        // 6c) One crash leaves Kernel-Power 41 and EventLog 6008 seconds apart: counted once; two crashes stay two
+        {
+            var d = new DateTime(2026, 1, 1, 1, 16, 35);
+            var m = Whea.MergeBoots(new List<DateTime> { d.AddSeconds(15), d, d.AddMinutes(10), d.AddMinutes(10).AddSeconds(20) });
+            Check(m.Count == 2 && m[0] == d && m[1] == d.AddMinutes(10), $"Abnormal restarts merged: {m.Count} (expected 2)");
         }
 
         // 6b) y-cruncher: an error in the output so far stops the run at once (same rule as the final count)

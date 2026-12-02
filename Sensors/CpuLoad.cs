@@ -16,7 +16,7 @@ public sealed class CpuLoad
 
     [DllImport("ntdll.dll")] static extern int NtQuerySystemInformation(int cls, [Out] Perf[] info, int len, out int ret);
 
-    readonly int _n = Environment.ProcessorCount;
+    readonly int _n = CurveScope.Engine.CpuFeatures.LogicalCount;
     Perf[] _prev;
 
     Perf[] Read()

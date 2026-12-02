@@ -52,30 +52,75 @@ public static class CpuFeatures
     // ---- APIC ID of every logical processor (run CPUID on each one)
     [DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
     [DllImport("kernel32.dll")] static extern UIntPtr SetThreadAffinityMask(IntPtr thread, UIntPtr mask);
+    [DllImport("kernel32.dll")] static extern bool GetProcessAffinityMask(IntPtr process, out UIntPtr processMask, out UIntPtr systemMask);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentProcessorNumber();
+
+    /// <summary>Logical CPUs in the system. Environment.ProcessorCount counts only the ones this process may use, which is
+    /// fewer when another app limits the process (an affinity tool).</summary>
+    public static int LogicalCount
+    {
+        get
+        {
+            try
+            {
+                using var self = System.Diagnostics.Process.GetCurrentProcess();
+                if (GetProcessAffinityMask(self.Handle, out _, out var sm) && (ulong)sm != 0)
+                    return Math.Max(Environment.ProcessorCount, 64 - System.Numerics.BitOperations.LeadingZeroCount((ulong)sm));
+            }
+            catch { }
+            return Environment.ProcessorCount;
+        }
+    }
 
     /// <summary>logical processor → x2APIC ID (CPUID 0Bh EDX, falling back to the 8-bit ID in CPUID 1). Missing entries = unknown.</summary>
+    // A thread can only move to a logical CPU the process may use: when another app has limited the process (an affinity tool),
+    // the process is widened to every logical CPU for the measurement and put back afterwards. Without that, the CPUs outside
+    // the limit had no entry and a WHEA error on them could not be pinned on a core.
     public static Dictionary<int, int> ApicIds(int logicalProcessors)
     {
         var map = new Dictionary<int, int>();
         if (!X86Base.IsSupported) return map;
         var t = new Thread(() =>
         {
-            for (int lp = 0; lp < Math.Min(64, logicalProcessors); lp++)
+            using var self = System.Diagnostics.Process.GetCurrentProcess();
+            IntPtr before = IntPtr.Zero;
+            void Widen()   // the other app may put its limit back at any time: widen again before each logical CPU
             {
                 try
                 {
-                    if (SetThreadAffinityMask(GetCurrentThread(), (UIntPtr)(1UL << lp)) == UIntPtr.Zero) continue;
-                    Thread.Sleep(1);   // make sure we were moved
-                    var (maxLeaf, _, _, _) = X86Base.CpuId(0, 0);
-                    int apic = maxLeaf >= 0xB ? X86Base.CpuId(0xB, 0).Edx : (X86Base.CpuId(1, 0).Ebx >> 24) & 0xFF;
-                    map[lp] = apic;
+                    if (GetProcessAffinityMask(self.Handle, out var pm, out var sm) && pm != sm)
+                    {
+                        if (before == IntPtr.Zero) before = (IntPtr)(long)(ulong)pm;
+                        self.ProcessorAffinity = (IntPtr)(long)(ulong)sm;
+                    }
                 }
                 catch { }
             }
+            try
+            {
+                for (int attempt = 0; attempt < 3; attempt++, Thread.Sleep(50))
+                for (int lp = 0; lp < Math.Min(64, logicalProcessors); lp++)
+                {
+                    lock (map) if (map.ContainsKey(lp)) continue;
+                    try
+                    {
+                        Widen();
+                        if (SetThreadAffinityMask(GetCurrentThread(), (UIntPtr)(1UL << lp)) == UIntPtr.Zero) continue;
+                        Thread.Sleep(1);   // make sure we were moved
+                        if (GetCurrentProcessorNumber() != lp) continue;   // not (or no longer) on that logical CPU: the ID would be another's
+                        var (maxLeaf, _, _, _) = X86Base.CpuId(0, 0);
+                        int apic = maxLeaf >= 0xB ? X86Base.CpuId(0xB, 0).Edx : (X86Base.CpuId(1, 0).Ebx >> 24) & 0xFF;
+                        if (GetCurrentProcessorNumber() != lp) continue;
+                        lock (map) map[lp] = apic;
+                    }
+                    catch { }
+                }
+            }
+            finally { try { if (before != IntPtr.Zero) self.ProcessorAffinity = before; } catch { } }
         }) { IsBackground = true };
         t.Start();
         t.Join(5000);
-        return map;
+        lock (map) return new Dictionary<int, int>(map);   // a copy: the thread may still be running after a timeout
     }
 
     /// <summary>Bits of the APIC ID used for the SMT thread (CPUID 0Bh level 0 shift). 0 when SMT is not present.</summary>

@@ -112,7 +112,17 @@ public static class Whea
                 using (r) list.Add(r.TimeCreated ?? DateTime.Now);
         }
         catch { }
-        return list;
+        return MergeBoots(list);
+    }
+
+    /// <summary>One crash leaves both events at the next start (Kernel-Power 41 and EventLog 6008, seconds apart): times within
+    /// 2 minutes of the previous one are the same crash. Two crashes are at least one full restart apart.</summary>
+    internal static List<DateTime> MergeBoots(List<DateTime> times)
+    {
+        var merged = new List<DateTime>();
+        foreach (var t in times.OrderBy(x => x))
+            if (merged.Count == 0 || (t - merged[^1]).TotalMinutes > 2) merged.Add(t);
+        return merged;
     }
 
     /// <summary>

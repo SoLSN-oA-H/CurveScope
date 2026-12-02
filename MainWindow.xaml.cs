@@ -57,10 +57,15 @@ public partial class MainWindow : Window
         if (_store.LoadFailed) { Log("⚠ " + T("The record (data.json) could not be read, so CurveScope does not save over it. Close CurveScope and open it again. If this keeps happening, the file is kept as it is and a copy is in the same folder (data.json.broken-…).")); ShowBanner(T("The record (data.json) could not be read, so CurveScope does not save over it. Close CurveScope and open it again. If this keeps happening, the file is kept as it is and a copy is in the same folder (data.json.broken-…).")); }
         _cores = Topology.GetCores();
         _smt = _cores.Any(c => c.LogicalProcessors.Length > 1);
-        var apic = CpuFeatures.ApicIds(Environment.ProcessorCount);
+        var apic = CpuFeatures.ApicIds(CpuFeatures.LogicalCount);
         var apicToCore = new Dictionary<int, int>();
         foreach (var c in _cores) foreach (var lp in c.LogicalProcessors) if (apic.TryGetValue(lp, out int a)) apicToCore[a] = c.Index;
+        // x2APIC IDs that differ only in the SMT bits are threads of one core: a core with one measured thread also gets its others
+        // (a thread can be unmeasurable when another app limits the logical CPUs)
+        int smtBits = (1 << CpuFeatures.SmtShift()) - 1;
+        foreach (var (a, core) in apicToCore.ToList()) for (int t = 0; t <= smtBits; t++) apicToCore.TryAdd((a & ~smtBits) | t, core);
         Whea.ApicToCore = apicToCore;
+        if (CpuLimit() is var (cpuOk, cpuAll)) Log(T("⚠ Another app limits which logical CPUs programs may use ({0} of {1} allowed). Tests will not start until it is closed.", cpuOk, cpuAll));
         CpuChip.Text = $"{Topology.CpuName()}  ·  " + T("{0} cores", _cores.Count);
         for (int i = 0; i < _cores.Count; i++) _cards.Add(new CoreVM { Index = i });
         CoreCards.ItemsSource = _cards;

@@ -87,7 +87,7 @@ public sealed class AutoState
     public double IdleSeconds { get; set; }
     public List<string> PerfNotes { get; set; } = new();
     public string VerifySource { get; set; }       // "Tune" / "Bios"
-    // Validation: the one core that had a computation error in an all-core test, the value it was moved to, and that test.
+    // Validation: the one core that had an error (computation error or WHEA) in an all-core test, the value it was moved to, and that test.
     // If the PC crashes while that test runs again with nothing else changed, that core is the likely cause and only it moves
     // (once: a second crash there moves every core). Cleared when the test passes or every core moves.
     public int? SuspectCore { get; set; }

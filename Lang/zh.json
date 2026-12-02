@@ -406,8 +406,6 @@
  "Starting values (being tested with all cores together)": "起始值（正在全核同时测试）",
  "Passed so far with all cores together (✓ = limit found)": "目前全核同时已通过的值（✓ = 已找到极限）",
  "BIOS values [{0}] (restored when you stop). Recommended values appear when every core's limit is found.": "BIOS 值 [{0}]（停止时恢复为该值）。找到所有核心的极限后会显示推荐值。",
- "{0} will be tried again (Core {1} failed at {2})": "将再次尝试 {0}（Core {1} 在 {2} 出错）",
- "↺ Core {0}: its error at {1} was recorded while Core {2} was at {3}, which has now failed. {1} will be tried again.": "↺ Core {0}：{1} 的错误是在 Core {2} 为 {3} 时记录的。{3} 现已出错，因此将再次尝试 {1}。",
  "△ Core {0} ({1}): the errors were on other cores ({2}), which moved toward 0. Trying {1} again.": "△ Core {0} ({1})：错误出现在其他核心 ({2})。已将这些核心向 0 调整，再次尝试 {1}。",
  "{0}: the test on this core ended early twice while other cores were being tried": "{0}：尝试其他核心时，此核心的测试两次中途结束",
  "did not start": "未启动",
@@ -512,8 +510,12 @@
  "Enter whole numbers from {0} to 0 as the starting values.": "起始值请输入 {0} 到 0 之间的整数。",
  "Starting values: [{0}] (entered on the Home tab)": "起始值：[{0}]（在主页输入的值）",
  "Not running": "待机",
- "⚠ The PC crashed during final validation ({0}). Core {1} had a computation error in this test just before, so only Core {1} was moved {2} toward 0 ({3} → {4}). If the PC crashes again in this test, every core will be moved. Validation continues where it was.": "⚠ 最终验证（{0}）期间电脑死机。Core {1} 刚在此测试中出现计算错误，因此只将 Core {1} 向 0 回调 {2} 级（{3} → {4}）。如果在此测试中再次死机，将回调所有核心。从中断处继续验证。",
- "Core {0} had a computation error in this same test just before the crash, so it is the most likely cause. Only Core {0} was moved {1} toward 0 and validation continues where it was. If the PC crashes again in this test, every core will be moved.\n\nPress Resume validation to continue.": "死机前不久，Core {0} 在同一测试中出现计算错误，因此它最可能是原因。只将 Core {0} 向 0 回调 {1} 级，从中断处继续验证。如果在此测试中再次死机，将回调所有核心。\n\n点击“继续验证”从中断处继续。",
+ "⚠ The PC crashed during final validation ({0}). Core {1} had an error in this test just before, so only Core {1} was moved {2} toward 0 ({3} → {4}). If the PC crashes again in this test, every core will be moved. Validation continues where it was.": "⚠ 最终验证（{0}）期间电脑死机。Core {1} 刚在此测试中出现错误，因此只将 Core {1} 向 0 回调 {2} 级（{3} → {4}）。如果在此测试中再次死机，将回调所有核心。从中断处继续验证。",
+ "Core {0} had an error in this same test just before the crash, so it is the most likely cause. Only Core {0} was moved {1} toward 0 and validation continues where it was. If the PC crashes again in this test, every core will be moved.\n\nPress Resume validation to continue.": "死机前不久，Core {0} 在同一测试中出现错误，因此它最可能是原因。只将 Core {0} 向 0 回调 {1} 级，从中断处继续验证。如果在此测试中再次死机，将回调所有核心。\n\n点击“继续验证”从中断处继续。",
  "Tests that failed on this PC before run first: {0}": "先运行此前在这台电脑上失败过的测试：{0}",
- "△ {0}: a computation error appeared after {1}:{2:00}, so the test was stopped on every core right there.": "△ {0}：在 {1}:{2:00} 出现计算错误，因此立即在所有核心上中止了此测试。"
+ "△ {0}: a computation error appeared after {1}:{2:00}, so the test was stopped on every core right there.": "△ {0}：在 {1}:{2:00} 出现计算错误，因此立即在所有核心上中止了此测试。",
+ "✖ Another app now limits which logical CPUs programs may use ({0} of {1} allowed). Stopping: the test cannot load each core as intended.": "✖ 其他应用开始限制程序可使用的逻辑 CPU（{1} 个中仅 {0} 个）。无法按预期给每个核心施加负载，因此停止。",
+ "Another app limits which logical CPUs programs may use ({0} of {1} allowed). CurveScope cannot load each core as intended, so the test does not start. Close that app (for example a tool that sets core affinity or parks cores), then start or resume again.": "其他应用限制了程序可使用的逻辑 CPU（{1} 个中仅 {0} 个）。这样无法按预期给每个核心施加负载，因此不开始测试。请关闭该应用（例如修改核心分配或核心休眠的工具），然后重新开始或继续。",
+ "The test did not start": "测试未开始",
+ "⚠ Another app limits which logical CPUs programs may use ({0} of {1} allowed). Tests will not start until it is closed.": "⚠ 其他应用限制了程序可使用的逻辑 CPU（{1} 个中仅 {0} 个）。关闭该应用之前不会开始测试。"
 }

@@ -196,8 +196,55 @@ public partial class MainWindow
     double StopAt => LoadFloor + 1.5;
     double ResumeBelow => LoadFloor + 0.75;
 
+    [DllImport("kernel32.dll")] static extern bool GetProcessAffinityMask(IntPtr process, out UIntPtr processMask, out UIntPtr systemMask);
+
+    /// <summary>
+    /// Another app limits which logical CPUs programs may use (an affinity tool applies its mask to every process, the test
+    /// processes too, and puts it back within seconds when CurveScope pins a test to one core). Then a test meant for one core
+    /// runs on others and an error is blamed on the wrong core, so no test runs. null = nothing is limited.
+    /// </summary>
+    static (int Allowed, int Total)? CpuLimit()
+    {
+        try
+        {
+            using var self = Process.GetCurrentProcess();
+            if (!GetProcessAffinityMask(self.Handle, out var pm, out var sm)) return null;
+            ulong p = (ulong)pm, s = (ulong)sm;
+            return (p & s) == s ? null : (System.Numerics.BitOperations.PopCount(p & s), System.Numerics.BitOperations.PopCount(s));
+        }
+        catch { return null; }
+    }
+
+    /// <summary>CurveScope's own affinity back to every logical CPU (it narrows itself during single-core tests)</summary>
+    static void WidenSelf()
+    {
+        try
+        {
+            using var self = Process.GetCurrentProcess();
+            if (GetProcessAffinityMask(self.Handle, out _, out var sm)) self.ProcessorAffinity = (IntPtr)(long)(ulong)sm;
+        }
+        catch { }
+    }
+
+    /// <summary>Before a test: false (and logged) when another app limits the logical CPUs</summary>
+    bool CpusFree()
+    {
+        if (CpuLimit() is not var (allowed, total)) return true;
+        Log(T("✖ Another app now limits which logical CPUs programs may use ({0} of {1} allowed). Stopping: the test cannot load each core as intended.", allowed, total));
+        return false;
+    }
+
     async Task Run(AutoState st)
     {
+        WidenSelf();
+        if (CpuLimit() is var (allowed, total))
+        {
+            string msg = T("Another app limits which logical CPUs programs may use ({0} of {1} allowed). CurveScope cannot load each core as intended, so the test does not start. Close that app (for example a tool that sets core affinity or parks cores), then start or resume again.", allowed, total);
+            Log("✖ " + msg);
+            ShowBanner(msg);
+            Notify(T("The test did not start"), msg, true);
+            return;
+        }
         _cts = new CancellationTokenSource();
         _userStop = false;
         var ct = _cts.Token;
@@ -233,6 +280,7 @@ public partial class MainWindow
         finally
         {
             RestoreBios(st);
+            WidenSelf();   // a single-core test that ended by an exception left CurveScope off its core
             _testingCore = -1;
             lock (_storeLock) { _store.Pending = null; _store.WatchSince = DateTime.Now; }   // WHEA during the run was handled by the run
             SaveStore();
@@ -399,7 +447,7 @@ public partial class MainWindow
         int secs = load.Seconds > 0 ? load.Seconds : st.SecondsPerCore;
         var lps = LpsFor(ac.Core, load.Where);
         int Want(int i) => Expected(st, ac, i);
-        if (!Apply(Want)) return Outcome.Abort;
+        if (!CpusFree() || !Apply(Want)) return Outcome.Abort;
         Ui(() => Log("  " + (st.Mode == "Verify" ? T("Applied [{0}] (validation values on all cores, load on Core {1})", string.Join(", ", _applied), ac.Core)
                                                  : st.Mode == "Tune" ? T("Applied [{0}] (Core {1} at {2}, others at their known-good values)", string.Join(", ", _applied), ac.Core, ac.Value)
                                                  : T("Applied [{0}] (Core {1} at {2}, others at 0)", string.Join(", ", _applied), ac.Core, ac.Value))));
@@ -688,7 +736,7 @@ public partial class MainWindow
     /// </summary>
     bool SuspectCrash(AutoState st, Pending p, string name)
     {
-        if (p.Core >= 0 || st.SuspectCore is not int sc || st.SuspectCrashed || st.SuspectLoad != p.Load) return false;
+        if (st.Uniform || p.Core >= 0 || st.SuspectCore is not int sc || st.SuspectCrashed || st.SuspectLoad != p.Load) return false;
         var ac = st.Cores.FirstOrDefault(c => c.Core == sc);
         if (ac == null || ac.Value != st.SuspectValue || ac.Value >= st.MaxValue) return false;
         st.VerifyCrashes++;
@@ -703,9 +751,8 @@ public partial class MainWindow
         ac.Value = Math.Min(old + UnknownStep, st.MaxValue);
         ac.SecondsAtValue = 0;
         st.SuspectValue = ac.Value;
-        if (st.Uniform) Equalize(st);
         ResetVerifyStages(st);
-        Log(T("⚠ The PC crashed during final validation ({0}). Core {1} had a computation error in this test just before, so only Core {1} was moved {2} toward 0 ({3} → {4}). If the PC crashes again in this test, every core will be moved. Validation continues where it was.", name, sc, UnknownStep, old, ac.Value));
+        Log(T("⚠ The PC crashed during final validation ({0}). Core {1} had an error in this test just before, so only Core {1} was moved {2} toward 0 ({3} → {4}). If the PC crashes again in this test, every core will be moved. Validation continues where it was.", name, sc, UnknownStep, old, ac.Value));
         return true;
     }
 
@@ -725,7 +772,7 @@ public partial class MainWindow
     AllRun RunAllLoad(AllLoad load, Func<int, int> want, Pending pending, string stage, CancellationToken ct)
     {
         var run = new AllRun();
-        if (!Apply(want)) { run.Abort = true; return run; }
+        if (!CpusFree() || !Apply(want)) { run.Abort = true; return run; }
         _instDirs ??= ExternalEngines.PrepareInstances(_cores.Count);
         lock (_storeLock) _store.Pending = pending;
         SaveStore();
@@ -1243,21 +1290,6 @@ public partial class MainWindow
     }
 
     /// <summary>The core's limit with all cores loaded is found. It is finished once that value has also passed with the core alone.</summary>
-    /// <summary>Core <paramref name="c"/> failed at <paramref name="bad"/>, a value it held while other cores were tried.
-    /// Limits recorded for those cores in that combination may have been this core's failures, so they are tried again.</summary>
-    void Reopen(AutoState st, AutoCore c, int bad)
-    {
-        foreach (var x in st.Cores)
-        {
-            if (x == c || x.Stopped || x.FailedAt is not int f) continue;   // capped or still trying the value in between
-            // records from before CapWith existed: the one-at-a-time phase goes in core order, so later cores were tried after this one
-            bool together = x.CapWith != null ? c.Core < x.CapWith.Length && x.CapWith[c.Core] <= bad : x.Core > c.Core;
-            if (!together) continue;
-            x.Capped = false; x.FailedAt = x.CapWith != null ? x.CapPrev : null; x.CapWith = null; x.CapPrev = null;
-            x.Events.Add($"{DateTime.Now:MM/dd HH:mm}  " + T("{0} will be tried again (Core {1} failed at {2})", f, c.Core, bad));
-            Log(T("↺ Core {0}: its error at {1} was recorded while Core {2} was at {3}, which has now failed. {1} will be tried again.", x.Core, f, c.Core, bad));
-        }
-    }
     void Cap(AutoState st, AutoCore ac)
     {
         if (ac.Capped) return;
@@ -1877,7 +1909,7 @@ public partial class MainWindow
             Log(T("The PC crashed again at the same point; there was a graphics driver error before it too ({0}). This time it is counted as an error.", gpu));
             kind = CrashKind.PcCrash;
         }
-        NoteAllFail(p.Load);
+        bool counted = true;   // false when the crash cannot be matched to the values being tested
         if (st.Mode == "Tune")
         {
             if (st.TunePhase == "All" && st.Uniform)
@@ -1913,7 +1945,8 @@ public partial class MainWindow
                 Notice(T("Last time, the PC crashed while Core {0} was tried at {1}.", p.Core, p.Value) + evidence + "\n\n" +
                     T("Only this core's value had changed since the last combination that passed, so the crash is recorded as its error and the core goes back.\n\nPress Resume to continue."));
             }
-            else { Log(T("The PC crashed during the last test, but the recorded value does not match, so it is not counted (Core {0} = {1}).", p.Core, p.Value)); st.HoldReason = T("The last crash could not be matched to the values being tested, so it was not counted. CurveScope waits for you instead of continuing by itself."); }
+            else { counted = false; Log(T("The PC crashed during the last test, but the recorded value does not match, so it is not counted (Core {0} = {1}).", p.Core, p.Value)); st.HoldReason = T("The last crash could not be matched to the values being tested, so it was not counted. CurveScope waits for you instead of continuing by itself."); }
+            if (counted) NoteAllFail(p.Load);
             return;
         }
         if (st.Mode == "Verify")
@@ -1930,7 +1963,7 @@ public partial class MainWindow
             else if (SuspectCrash(st, p, name))
             {
                 Notice(T("The PC crashed during final validation ({0}).", name) + evidence + "\n\n" +
-                    T("Core {0} had a computation error in this same test just before the crash, so it is the most likely cause. Only Core {0} was moved {1} toward 0 and validation continues where it was. If the PC crashes again in this test, every core will be moved.\n\nPress Resume validation to continue.", st.SuspectCore, UnknownStep));
+                    T("Core {0} had an error in this same test just before the crash, so it is the most likely cause. Only Core {0} was moved {1} toward 0 and validation continues where it was. If the PC crashes again in this test, every core will be moved.\n\nPress Resume validation to continue.", st.SuspectCore, UnknownStep));
             }
             else
             {
@@ -1945,6 +1978,7 @@ public partial class MainWindow
             st.Pos++;
             Log(T("Last time, the PC crashed while testing Core {0} at {1} ({2}). Recorded as an error of this core.", p.Core, p.Value, name));
         }
-        else { Log(T("The PC crashed during the last test, but the recorded value does not match, so it is not counted (Core {0} = {1}).", p.Core, p.Value)); st.HoldReason = T("The last crash could not be matched to the values being tested, so it was not counted. CurveScope waits for you instead of continuing by itself."); }
+        else { counted = false; Log(T("The PC crashed during the last test, but the recorded value does not match, so it is not counted (Core {0} = {1}).", p.Core, p.Value)); st.HoldReason = T("The last crash could not be matched to the values being tested, so it was not counted. CurveScope waits for you instead of continuing by itself."); }
+        if (counted) NoteAllFail(p.Load);
     }
 }

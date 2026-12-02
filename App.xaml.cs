@@ -116,7 +116,7 @@ public partial class App : Application
             {
                 using var co = new CoController();
                 var cores = Topology.GetCores();
-                var apic = CpuFeatures.ApicIds(Environment.ProcessorCount);
+                var apic = CpuFeatures.ApicIds(CpuFeatures.LogicalCount);
                 co.Open(cores, apic);
                 int n = cores.Count;
                 sb.AppendLine($"status: {co.Status}  generation: {CpuFeatures.Generation}  family: {CpuFeatures.Family:X}h  floor: {co.MinCo}  ycAvx512: {CpuFeatures.YcAvx512}");

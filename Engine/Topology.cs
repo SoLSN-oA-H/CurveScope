@@ -57,7 +57,7 @@ public static class Topology
 
         if (list.Count == 0)
         {
-            int n = Environment.ProcessorCount;
+            int n = CpuFeatures.LogicalCount;
             int cores = Math.Max(1, n / 2);
             for (int i = 0; i < cores; i++) list.Add(new PhysicalCore { Index = i, LogicalProcessors = new[] { i * 2, i * 2 + 1 } });
         }

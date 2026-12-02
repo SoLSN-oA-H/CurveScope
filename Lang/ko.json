@@ -406,8 +406,6 @@
  "Starting values (being tested with all cores together)": "시작 값 (모든 코어 동시 테스트 중)",
  "Passed so far with all cores together (✓ = limit found)": "지금까지 모든 코어 동시로 통과한 값 (✓ = 한계 발견)",
  "BIOS values [{0}] (restored when you stop). Recommended values appear when every core's limit is found.": "BIOS 값 [{0}] (중지하면 이 값으로 돌아갑니다). 모든 코어의 한계를 찾으면 권장값이 표시됩니다.",
- "{0} will be tried again (Core {1} failed at {2})": "{0}을(를) 다시 시도합니다 (Core {1}이(가) {2}에서 오류)",
- "↺ Core {0}: its error at {1} was recorded while Core {2} was at {3}, which has now failed. {1} will be tried again.": "↺ Core {0}: {1}의 오류는 Core {2}이(가) {3}일 때 기록되었습니다. {3}에서 오류가 났으므로 {1}을(를) 다시 시도합니다.",
  "△ Core {0} ({1}): the errors were on other cores ({2}), which moved toward 0. Trying {1} again.": "△ Core {0} ({1}): 오류는 다른 코어 ({2})에서 났습니다. 해당 코어를 0 쪽으로 옮기고 {1}을(를) 다시 시도합니다.",
  "{0}: the test on this core ended early twice while other cores were being tried": "{0}: 다른 코어를 시도하는 동안 이 코어의 테스트가 두 번 중간에 종료됨",
  "did not start": "시작되지 않음",
@@ -512,8 +510,12 @@
  "Enter whole numbers from {0} to 0 as the starting values.": "시작 값에는 {0}부터 0까지의 정수를 입력하세요.",
  "Starting values: [{0}] (entered on the Home tab)": "시작 값: [{0}] (홈 화면에서 입력한 값)",
  "Not running": "대기 중",
- "⚠ The PC crashed during final validation ({0}). Core {1} had a computation error in this test just before, so only Core {1} was moved {2} toward 0 ({3} → {4}). If the PC crashes again in this test, every core will be moved. Validation continues where it was.": "⚠ 최종 검증 ({0}) 중 PC가 다운되었습니다. 직전에 이 테스트에서 Core {1}에 계산 오류가 있었으므로 Core {1}만 0 쪽으로 {2} 되돌렸습니다 ({3} → {4}). 이 테스트에서 다시 다운되면 모든 코어를 되돌립니다. 검증은 이어서 진행합니다.",
- "Core {0} had a computation error in this same test just before the crash, so it is the most likely cause. Only Core {0} was moved {1} toward 0 and validation continues where it was. If the PC crashes again in this test, every core will be moved.\n\nPress Resume validation to continue.": "다운 직전에 같은 테스트에서 Core {0}에 계산 오류가 있었으므로 이 코어가 원인일 가능성이 가장 높습니다. Core {0}만 0 쪽으로 {1} 되돌리고 검증은 이어서 진행합니다. 이 테스트에서 다시 다운되면 모든 코어를 되돌립니다.\n\n검증 재개를 누르면 이어서 진행합니다.",
+ "⚠ The PC crashed during final validation ({0}). Core {1} had an error in this test just before, so only Core {1} was moved {2} toward 0 ({3} → {4}). If the PC crashes again in this test, every core will be moved. Validation continues where it was.": "⚠ 최종 검증 ({0}) 중 PC가 다운되었습니다. 직전에 이 테스트에서 Core {1}에 오류가 있었으므로 Core {1}만 0 쪽으로 {2} 되돌렸습니다 ({3} → {4}). 이 테스트에서 다시 다운되면 모든 코어를 되돌립니다. 검증은 이어서 진행합니다.",
+ "Core {0} had an error in this same test just before the crash, so it is the most likely cause. Only Core {0} was moved {1} toward 0 and validation continues where it was. If the PC crashes again in this test, every core will be moved.\n\nPress Resume validation to continue.": "다운 직전에 같은 테스트에서 Core {0}에 오류가 있었으므로 이 코어가 원인일 가능성이 가장 높습니다. Core {0}만 0 쪽으로 {1} 되돌리고 검증은 이어서 진행합니다. 이 테스트에서 다시 다운되면 모든 코어를 되돌립니다.\n\n검증 재개를 누르면 이어서 진행합니다.",
  "Tests that failed on this PC before run first: {0}": "이 PC에서 이전에 실패한 테스트를 먼저 실행합니다: {0}",
- "△ {0}: a computation error appeared after {1}:{2:00}, so the test was stopped on every core right there.": "△ {0}: {1}:{2:00}에 계산 오류가 발생하여 이 테스트를 모든 코어에서 즉시 중단했습니다."
+ "△ {0}: a computation error appeared after {1}:{2:00}, so the test was stopped on every core right there.": "△ {0}: {1}:{2:00}에 계산 오류가 발생하여 이 테스트를 모든 코어에서 즉시 중단했습니다.",
+ "✖ Another app now limits which logical CPUs programs may use ({0} of {1} allowed). Stopping: the test cannot load each core as intended.": "✖ 다른 앱이 프로그램이 사용할 수 있는 논리 CPU를 제한하기 시작했습니다 ({1}개 중 {0}개만). 각 코어에 의도한 부하를 줄 수 없으므로 중지합니다.",
+ "Another app limits which logical CPUs programs may use ({0} of {1} allowed). CurveScope cannot load each core as intended, so the test does not start. Close that app (for example a tool that sets core affinity or parks cores), then start or resume again.": "다른 앱이 프로그램이 사용할 수 있는 논리 CPU를 제한하고 있습니다 ({1}개 중 {0}개만). 이 상태로는 각 코어에 의도한 부하를 줄 수 없으므로 테스트를 시작하지 않습니다. 그 앱 (코어 할당이나 코어 파킹을 바꾸는 도구 등)을 닫은 뒤 다시 시작하거나 재개하세요.",
+ "The test did not start": "테스트를 시작하지 않았습니다",
+ "⚠ Another app limits which logical CPUs programs may use ({0} of {1} allowed). Tests will not start until it is closed.": "⚠ 다른 앱이 프로그램이 사용할 수 있는 논리 CPU를 제한하고 있습니다 ({1}개 중 {0}개만). 그 앱을 닫을 때까지 테스트는 시작되지 않습니다."
 }
