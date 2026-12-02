@@ -87,6 +87,13 @@ public sealed class AutoState
     public double IdleSeconds { get; set; }
     public List<string> PerfNotes { get; set; } = new();
     public string VerifySource { get; set; }       // "Tune" / "Bios"
+    // Validation: the one core that had a computation error in an all-core test, the value it was moved to, and that test.
+    // If the PC crashes while that test runs again with nothing else changed, that core is the likely cause and only it moves
+    // (once: a second crash there moves every core). Cleared when the test passes or every core moves.
+    public int? SuspectCore { get; set; }
+    public int SuspectValue { get; set; }
+    public string SuspectLoad { get; set; }
+    public bool SuspectCrashed { get; set; }
 
     /// <summary>Recommended = the limit found in the real combination + margin. null until the core's limit is known.</summary>
     /// One value for all cores: the shallowest core limit, once every core is finished (a core that ended shallower alone sets it).
@@ -137,6 +144,9 @@ public sealed class Store
     public DateTime WatchSince { get; set; }
     public List<string> WatchLog { get; set; } = new();
     public Dictionary<string, double> LoadSeconds { get; set; } = new();   // measured duration per test id (for the ETA)
+    // failures (computation error, WHEA, PC crash) per all-core validation test on this PC, counting the matching tuning test too.
+    // Kept across runs: validation runs the tests that failed most often first, so a problem shows up sooner.
+    public Dictionary<string, int> AllCoreFails { get; set; } = new();
     // Set when CurveScope writes test values, cleared when the BIOS values are written back.
     // While set and no reboot happened since, the CPU holds CurveScope's values, not the BIOS values.
     public DateTime? AppliedAt { get; set; }

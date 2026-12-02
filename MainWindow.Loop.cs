@@ -208,6 +208,11 @@ public partial class MainWindow
             "Hunt" => T("■ Unstable-core scan started with the current values [{0}]", string.Join(", ", st.BiosValues)),
             _ => T("■ Auto tune started. BIOS values [{0}] · {1} s per single-core test · margin +{2}", string.Join(", ", st.BiosValues), st.SecondsPerCore, st.Margin)
         });
+        if (st.Mode == "Verify" && st.VerifyStage == "AllCore")
+        {
+            var first = VerifyOrder().Where(l => !st.AllCorePassed.Contains(l.Id) && AllFails(l.Id) > 0).Select(l => l.Name).ToList();
+            if (first.Count > 0) Log(T("Tests that failed on this PC before run first: {0}", string.Join(" / ", first)));
+        }
         try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.High; } catch { }
         bool finished = false;
         try
@@ -605,6 +610,29 @@ public partial class MainWindow
     }
 
     // ================================================================== Final validation stages (all cores, idle, performance)
+
+    /// <summary>The validation test a tuning all-core test matches (same engine and instruction set); validation ids map to themselves</summary>
+    static string AllKey(string id) => id switch
+    {
+        "t-burst-avx2" => "a-burst-avx2",
+        "t-burst-sse" => "a-burst-sse",
+        "t-heavy-avx512" => "a-yc-avx512-2t",
+        "t-heavy-avx2" => "a-yc-avx2",
+        _ => id != null && id.StartsWith("a-") ? id : null
+    };
+
+    int AllFails(string id) { lock (_storeLock) return _store.AllCoreFails.TryGetValue(id, out var n) ? n : 0; }
+
+    /// <summary>An all-core test failed (error, WHEA or PC crash): counted for its validation test</summary>
+    void NoteAllFail(string loadId)
+    {
+        if (AllKey(loadId) is not string k) return;
+        lock (_storeLock) _store.AllCoreFails[k] = (_store.AllCoreFails.TryGetValue(k, out var n) ? n : 0) + 1;
+    }
+
+    /// <summary>Validation all-core tests, the ones that failed most often on this PC first (ties keep the usual order). Every test
+    /// still has to pass, so the order changes only how soon a problem shows up, not what is tested.</summary>
+    List<AllLoad> VerifyOrder() => _allLoads.OrderByDescending(l => AllFails(l.Id)).ToList();
     List<string> _instDirs;
     int _allRetry;
 
@@ -612,7 +640,7 @@ public partial class MainWindow
     {
         if (st.VerifyStage == "AllCore")
         {
-            var next = _allLoads.FirstOrDefault(l => !st.AllCorePassed.Contains(l.Id));
+            var next = VerifyOrder().FirstOrDefault(l => !st.AllCorePassed.Contains(l.Id));
             if (next != null) return VerifyAllCore(st, next, ct);
             int solo = st.Cores.Count(c => !c.Stopped && c.CleanPasses < 1 && !SoloConfirmed(c));
             st.VerifyStage = solo > 0 ? "PerCore" : "Idle";
@@ -636,12 +664,13 @@ public partial class MainWindow
     void ResetVerifyStages(AutoState st) { }
 
     /// <summary>
-    /// A problem during validation that cannot be pinned on a core (crash, WHEA without a core): every core moves 1 toward 0
-    /// and validation continues where it was. Guessing a core would be wrong; doing nothing would leave an unstable combination.
+    /// A problem during validation that cannot be pinned on a core (crash, WHEA without a core): every core moves UnknownStep
+    /// toward 0 and validation continues where it was. Guessing a core would be wrong; doing nothing would leave an unstable combination.
     /// </summary>
     void Unattributed(AutoState st, string what)
     {
         st.VerifyCrashes++;
+        st.SuspectCore = null;
         foreach (var c in st.Cores)
         {
             c.Value = Math.Min(c.Value + UnknownStep, st.MaxValue);
@@ -650,6 +679,34 @@ public partial class MainWindow
         ResetVerifyStages(st);
         Log(T("⚠ {0}. The core is unknown, so every core was moved {1} toward 0: [{2}]. Validation continues where it was.", what, UnknownStep, string.Join(", ", st.Cores.Select(c => c.Value))));
         Notify(T("A problem with an unknown core"), what + "\n" + T("Every core was moved {0} toward 0 and validation continues where it was.", UnknownStep), true);
+    }
+
+    /// <summary>
+    /// The all-core test that one core had just failed with a computation error crashed the PC on its next run, and nothing else
+    /// changed in between: that core is the likely cause, so only it moves UnknownStep toward 0 (once). Moving every core would
+    /// throw away the others' values for a crash they most likely did not cause.
+    /// </summary>
+    bool SuspectCrash(AutoState st, Pending p, string name)
+    {
+        if (p.Core >= 0 || st.SuspectCore is not int sc || st.SuspectCrashed || st.SuspectLoad != p.Load) return false;
+        var ac = st.Cores.FirstOrDefault(c => c.Core == sc);
+        if (ac == null || ac.Value != st.SuspectValue || ac.Value >= st.MaxValue) return false;
+        st.VerifyCrashes++;
+        st.SuspectCrashed = true;
+        int old = ac.Value;
+        string why = T("PC crashed during {0}", name);
+        ac.Failures++;
+        ac.Events.Add($"{DateTime.Now:MM/dd HH:mm}  " + T("error at {0}: {1}", old, why));
+        ac.FailedAt = ac.FailedAt == null ? old : Math.Max(ac.FailedAt.Value, old);
+        if (ac.Confirmed is int cf && cf <= old) ac.Confirmed = null;
+        ac.CleanPasses = 0; ac.PassedLoads.Clear(); ac.Doubt = null;
+        ac.Value = Math.Min(old + UnknownStep, st.MaxValue);
+        ac.SecondsAtValue = 0;
+        st.SuspectValue = ac.Value;
+        if (st.Uniform) Equalize(st);
+        ResetVerifyStages(st);
+        Log(T("⚠ The PC crashed during final validation ({0}). Core {1} had a computation error in this test just before, so only Core {1} was moved {2} toward 0 ({3} → {4}). If the PC crashes again in this test, every core will be moved. Validation continues where it was.", name, sc, UnknownStep, old, ac.Value));
+        return true;
     }
 
     sealed class AllRun
@@ -733,7 +790,7 @@ public partial class MainWindow
             }
         }
         run.UnknownWhea = wheaAll.Count(x => Whea.CoreOf(x, _smt) == null);
-        if (run.Failed.Count > 0 || run.UnknownWhea > 0) return run;
+        if (run.Failed.Count > 0 || run.UnknownWhea > 0) { NoteAllFail(load.Id); return run; }
         if (_store.Auto != null) { _store.Auto.CrashStreak = 0; _store.Auto.HoldReason = null; }   // a test ran to its end
         if (ct.IsCancellationRequested) { run.Abort = true; return run; }
         if (slept) { Log(T("△ The PC slept during the test; running {0} again.", load.Name)); Thread.Sleep(5000); run.Retry = true; return run; }
@@ -754,13 +811,20 @@ public partial class MainWindow
 
     string BadText(AllRun r) => string.Join(" · ", r.Bad.Select(i => T("Core {0}: {1}", i, r.BadWhy.TryGetValue(i, out var w) ? w : "?")));
 
-    bool VerifyAllCore(AutoState st, AllLoad load, CancellationToken ct)
+    bool VerifyAllCore(AutoState st, AllLoad load, CancellationToken ct, Func<AllLoad, Func<int, int>, Pending, string, AllRun> runAll = null)
     {
-        var r = RunAllLoad(load, i => st.Cores[i].Value, new Pending { Core = -1, Value = 0, Load = load.Id, Started = DateTime.Now }, T("Final validation"), ct);
+        runAll ??= (l, want, pending, stage) => RunAllLoad(l, want, pending, stage, ct);
+        var r = runAll(load, i => st.Cores[i].Value, new Pending { Core = -1, Value = 0, Load = load.Id, Started = DateTime.Now }, T("Final validation"));
         if (r.Abort) return false;
         if (r.Retry) return true;
         foreach (var (i, why) in r.Failed) Fail(st, st.Cores[i], why, null);
-        if (r.Failed.Count > 0) { ResetVerifyStages(st); SaveStore(); Ui(RefreshCards); return true; }
+        if (r.Failed.Count > 0)
+        {
+            // one core alone had the error: if this test then crashes the PC, that core is the likely cause
+            var only = r.Failed.Count == 1 ? st.Cores[r.Failed.Keys.First()] : null;
+            st.SuspectCore = only?.Core; st.SuspectValue = only?.Value ?? 0; st.SuspectLoad = only == null ? null : load.Id; st.SuspectCrashed = false;
+            ResetVerifyStages(st); SaveStore(); Ui(RefreshCards); return true;
+        }
         if (r.UnknownWhea > 0) { Unattributed(st, T("WHEA ×{0} with an unknown core during {1}", r.UnknownWhea, load.Name)); SaveStore(); Ui(RefreshCards); return true; }
         if (r.Bad.Count > 0)
         {
@@ -775,6 +839,7 @@ public partial class MainWindow
         }
         _allRetry = 0;
         st.AllCorePassed.Add(load.Id);
+        st.SuspectCore = null;
         st.TotalSeconds += r.Seconds;
         Log(T("◯ {0} — no errors on any core (passes {1}). {2} / {3} done", load.Name, string.Join("·", r.Passes), st.AllCorePassed.Count, _allLoads.Count) + r.Telemetry);
         SaveStore(); Ui(RefreshCards);
@@ -1781,8 +1846,10 @@ public partial class MainWindow
         }
         st.Crashes++; st.CrashStreak++;
         st.PrevCrashAt = st.LastCrashAt; st.LastCrashAt = DateTime.Now;
-        string crashKey = $"{st.Mode}|{st.TunePhase}|{st.VerifyStage}|{p.Core}|{p.Value}|{p.Load}";
-        if (crashKey == st.LastCrashKey && kind != CrashKind.GpuCrash) st.HoldReason = T("The PC crashed twice in a row at the same test with the same values ({0}). That should not happen (the first crash moves the core back), so CurveScope waits for you. Check the log; press Resume to go on.", $"{(p.Core >= 0 ? $"Core {p.Core} " : "")}{p.Value} · {name}");
+        // with all cores loaded (Core < 0) the values are the whole combination: a crash after every core moved is not the same point
+        string vals = p.Core >= 0 ? p.Value.ToString() : string.Join(",", st.Cores.Select(c => c.Value));
+        string crashKey = $"{st.Mode}|{st.TunePhase}|{st.VerifyStage}|{p.Core}|{vals}|{p.Load}";
+        if (crashKey == st.LastCrashKey && kind != CrashKind.GpuCrash) st.HoldReason = T("The PC crashed twice in a row at the same test with the same values ({0}). That should not happen (the first crash moves the core back), so CurveScope waits for you. Check the log; press Resume to go on.", $"{(p.Core >= 0 ? $"Core {p.Core} {p.Value}" : $"[{vals}]")} · {name}");
         st.LastCrashKey = crashKey;
         double lost = (DateTime.Now - p.Started).TotalSeconds + AutoResumeDelay;
         if (lost > 0 && lost < 1200) st.CrashCostSeconds = st.CrashCostSeconds * 0.5 + lost * 0.5;
@@ -1792,7 +1859,7 @@ public partial class MainWindow
         {
             // Not ignored, only re-tested: an unstable CPU can also take the graphics driver down, and then the same test
             // at the same values crashes again and is counted. A one-off graphics driver failure does not cost a core its value.
-            string key = $"{st.Mode}|{st.TunePhase}|{st.VerifyStage}|{p.Core}|{p.Value}|{p.Load}";
+            string key = crashKey;
             string gpu = _lastGpu ?? "?";
             if (!st.GpuExcused.Contains(key))
             {
@@ -1804,6 +1871,7 @@ public partial class MainWindow
             Log(T("The PC crashed again at the same point; there was a graphics driver error before it too ({0}). This time it is counted as an error.", gpu));
             kind = CrashKind.PcCrash;
         }
+        NoteAllFail(p.Load);
         if (st.Mode == "Tune")
         {
             if (st.TunePhase == "All" && st.Uniform)
@@ -1852,6 +1920,11 @@ public partial class MainWindow
                 Log(T("⚠ The PC crashed during final validation while Core {0} was tested alone at {1} ({2}). The core moved 1 toward 0 and validation continues where it was.", p.Core, p.Value, name));
                 Notice(T("The PC crashed during final validation while Core {0} was tested alone at {1}.", p.Core, p.Value) + evidence + "\n\n" +
                     T("Only this core was loaded, so it is the most likely cause. It was moved 1 toward 0 and validation continues where it was.\n\nPress Resume validation to continue."));
+            }
+            else if (SuspectCrash(st, p, name))
+            {
+                Notice(T("The PC crashed during final validation ({0}).", name) + evidence + "\n\n" +
+                    T("Core {0} had a computation error in this same test just before the crash, so it is the most likely cause. Only Core {0} was moved {1} toward 0 and validation continues where it was. If the PC crashes again in this test, every core will be moved.\n\nPress Resume validation to continue.", st.SuspectCore, UnknownStep));
             }
             else
             {

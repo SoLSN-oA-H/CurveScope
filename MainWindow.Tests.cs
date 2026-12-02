@@ -530,6 +530,59 @@ public partial class MainWindow
                 $"Validation alone: heavy {heavy}×{v.RequiredRounds} then light {light}×{v.LightRounds} = {req.Count} items");
         }
 
+        // 3b) Validation: a crash in the all-core test that one core had just failed with an error moves only that core (once);
+        //     a second crash there, or a crash with no such core, moves every core
+        {
+            var load = new AllLoad("T-1", "T-1", 60, false, null);
+            int n = _cores.Count;
+            int[] start = Enumerable.Range(0, n).Select(i => i == 0 ? -26 : -24).ToArray();
+            int[] Plus(int[] a, int core, int d) => a.Select((x, i) => core < 0 || i == core ? x + d : x).ToArray();
+            var v = NewVerify(start, start, "Bios");
+            using var cts = new CancellationTokenSource();
+            int run = 0;
+            AllRun SimV(AllLoad l, Func<int, int> want, Pending p, string stage)
+            {
+                var r = new AllRun { Passes = Enumerable.Repeat(1L, n).ToArray(), Seconds = 60 };
+                run++;
+                if (run == 1) r.Failed[2] = "sim error";                                          // Core 2: computation error
+                else if (run is 2 or 3) { HandleCrash(CrashKind.PcCrash, p, v); r.Retry = true; }   // then the PC crashes twice
+                return r;
+            }
+            VerifyAllCore(v, load, cts.Token, SimV);
+            bool err = v.Cores[2].Value == -23 && v.SuspectCore == 2 && v.SuspectLoad == "T-1";
+            VerifyAllCore(v, load, cts.Token, SimV);
+            bool one = v.Cores.Select(c => c.Value).SequenceEqual(Plus(start, 2, 3)) && v.VerifyCrashes == 1 && v.Cores[2].FailedAt == -23 && v.HoldReason == null;
+            VerifyAllCore(v, load, cts.Token, SimV);
+            bool all = v.Cores.Select(c => c.Value).SequenceEqual(Plus(Plus(start, 2, 3), -1, 2)) && v.VerifyCrashes == 2 && v.SuspectCore == null && v.HoldReason == null;
+            VerifyAllCore(v, load, cts.Token, SimV);
+            bool pass = v.AllCorePassed.Contains("T-1") && v.SuspectCore == null;
+            // a crash in a different test than the one with the error: every core
+            var w = NewVerify(start, start, "Bios");
+            w.SuspectCore = 1; w.SuspectValue = -24; w.SuspectLoad = "T-1";
+            HandleCrash(CrashKind.PcCrash, new Pending { Core = -1, Load = "T-2", Started = DateTime.Now }, w);
+            bool other = w.Cores.Select(c => c.Value).SequenceEqual(Plus(start, -1, 2));
+            Check(err && one && all && pass && other,
+                $"Validation crash after an error: error → C2 -23 suspect={err}; crash → only C2 +2={one}; 2nd crash → every core +2 (no hold)={all}; pass clears={pass}; crash in another test → every core={other} [{string.Join(",", v.Cores.Select(c => c.Value))}]");
+        }
+
+        // 3c) Validation all-core order: the tests that failed most often on this PC first (tuning failures count for the matching
+        //     validation test; single-core and unknown tests do not count); ties keep the usual order
+        {
+            Dictionary<string, int> saved;
+            lock (_storeLock) { saved = new(_store.AllCoreFails); _store.AllCoreFails.Clear(); }
+            var def = VerifyOrder().Select(l => l.Id).ToList();
+            NoteAllFail("t-burst-avx2"); NoteAllFail("a-burst-avx2"); NoteAllFail("T-1"); NoteAllFail("h-p95-avx512-1t");
+            var w = NewVerify(Enumerable.Repeat(-20, _cores.Count).ToArray(), Enumerable.Repeat(-20, _cores.Count).ToArray(), "Bios");
+            HandleCrash(CrashKind.PcCrash, new Pending { Core = -1, Load = "a-yc-sse", Started = DateTime.Now }, w);
+            int Want(string id) => id == "a-burst-avx2" ? 2 : id == "a-yc-sse" ? 1 : 0;
+            var ord = VerifyOrder().Select(l => l.Id).ToList();
+            int kinds; lock (_storeLock) kinds = _store.AllCoreFails.Count;
+            bool counts = AllFails("a-burst-avx2") == 2 && AllFails("a-yc-sse") == 1 && kinds == 2;
+            bool order = ord.SequenceEqual(def.OrderByDescending(Want));
+            lock (_storeLock) _store.AllCoreFails = saved;
+            Check(counts && order, $"Validation order, failed first: counts ok={counts} · {string.Join(" ", ord)} (usual: {string.Join(" ", def)})");
+        }
+
         // 4) Tests that failed on a core run first on that core
         {
             var ac = new AutoCore { Core = 0, Value = -30, FailedTests = new() { "h-yc-avx2-2t" } };
