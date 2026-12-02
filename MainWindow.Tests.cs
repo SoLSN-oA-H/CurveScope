@@ -158,6 +158,19 @@ public partial class MainWindow
         sw.Show();
         await Task.Delay(800);
         SnapshotOf(sw, DemoOut + "_settings.png");
+        sw.Close();
+
+        // before a run: the starting values entered per core
+        _cts = null; _testingCore = -1; _applied = null;
+        _store.Auto = null;
+        S.StartFrom = "PerCore"; S.StartCores = st.Cores.Select(c => -20 - c.Core % 3).ToArray();
+        FillStart();
+        SetRunning(false);
+        RefreshCards();
+        foreach (var c in _cards) { c.CoText = ""; c.LiveText = ""; c.RunText = ""; }
+        StatusText.Text = T("Not running"); Progress.Value = 0;
+        await Task.Delay(600);
+        Snapshot(DemoOut + "_start.png");
         Environment.Exit(0);   // nothing to restore: no value was written
     }
 
@@ -572,6 +585,38 @@ public partial class MainWindow
             Check(kept && resumed && biosKept && verifyOk,
                 $"Record protection: scan keeps the tune record={kept}; resume starts from the BIOS values but above a known failure (C0 {tune.Cores[0].Value})={resumed}; BIOS change keeps progress={biosKept}; validating BIOS values starts at all-core={verifyOk}");
             (_store.Auto, _store.LastTune, _store.LastVerify) = saved;
+        }
+
+        // 8b) A new tuning record starts from the values entered on the Home tab (checked with all cores first); a bad entry starts nothing
+        {
+            var saved = (_store.Auto, _store.LastTune, _store.LastVerify, S.StartFrom, S.StartAll, S.StartCores, S.Uniform);
+            int n = _cores.Count;
+            var bios = Enumerable.Repeat(-10, n).ToArray();
+            AutoState Fresh(string from, bool uniform)
+            {
+                _store.Auto = null; _store.LastTune = null; _store.LastVerify = null;
+                S.StartFrom = from; S.Uniform = uniform;
+                return PrepareState("Tune", bios);
+            }
+            S.StartAll = -20;
+            var a = Fresh("All", false);
+            bool all = a != null && a.TunePhase == "Base" && a.BaseSet && a.Cores.All(c => c.Value == -20) && a.BiosValues.SequenceEqual(bios);
+            S.StartCores = Enumerable.Range(0, n).Select(i => -20 - i % 3).ToArray();
+            var b = Fresh("PerCore", false);
+            bool per = b != null && b.Cores.All(c => c.Value == -20 - c.Core % 3) && b.BiosValues.SequenceEqual(bios);
+            var u = Fresh("PerCore", true);
+            bool uni = u != null && u.Cores.All(c => c.Value == -20);
+            var fromBios = Fresh("Bios", false);
+            bool keep = fromBios != null && fromBios.Cores.All(c => c.Value == -10);
+            S.StartCores[0] = int.MinValue;
+            var badStart = Fresh("PerCore", false);
+            bool refused = badStart == null && _store.Auto == null;
+            S.StartAll = 5;
+            var bad2 = Fresh("All", false);
+            refused &= bad2 == null && _store.Auto == null;
+            Check(all && per && uni && keep && refused,
+                $"Start values: one value on every core={all}; a value per core={per}; per-core values with All Cores start at the one closest to 0={uni}; BIOS values by default={keep}; a missing or positive entry starts nothing={refused}");
+            (_store.Auto, _store.LastTune, _store.LastVerify, S.StartFrom, S.StartAll, S.StartCores, S.Uniform) = saved;
         }
 
         // 9) Migration of a version-4 record through both steps

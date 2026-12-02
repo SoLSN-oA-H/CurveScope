@@ -82,6 +82,20 @@
                                                      Content="{l:Tr 'Per Core (deepest result)'}"/>
                                         <RadioButton x:Name="StyleUniform" Style="{StaticResource Choice}" GroupName="style" Checked="Style_Checked" Margin="0"
                                                      Content="{l:Tr 'All Cores (simplest: one number in the BIOS, fewer freezes)'}"/>
+                                        <StackPanel x:Name="StartPanel" Margin="0,8,0,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{l:Tr 'Start from'}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <ComboBox x:Name="StartBox" MinWidth="170" Height="26" SelectionChanged="StartBox_Changed">
+                                                    <ComboBoxItem Content="{l:Tr 'BIOS values'}"/>
+                                                    <ComboBoxItem Content="{l:Tr 'One value for all cores'}"/>
+                                                    <ComboBoxItem Content="{l:Tr 'A value per core'}"/>
+                                                </ComboBox>
+                                                <TextBox x:Name="StartAllBox" Width="48" Margin="8,0,0,0" VerticalAlignment="Center" HorizontalContentAlignment="Center"
+                                                         TextChanged="StartValue_Changed" Visibility="Collapsed"/>
+                                            </StackPanel>
+                                            <WrapPanel x:Name="StartCoresPanel" Margin="0,6,0,0" Visibility="Collapsed"/>
+                                            <TextBlock x:Name="StartHint" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"/>
+                                        </StackPanel>
                                     </StackPanel>
                                     <RadioButton x:Name="ModeVerify" GroupName="mode" Style="{StaticResource Step}" Checked="Mode_Checked">
                                         <DockPanel>
@@ -208,7 +222,7 @@
         <!-- Status line -->
         <DockPanel Grid.Row="3" Margin="2,8,0,0">
             <ProgressBar x:Name="Progress" DockPanel.Dock="Right" Width="240" Height="14" Maximum="1" VerticalAlignment="Center"/>
-            <TextBlock x:Name="StatusText" Text="{l:Tr 'Idle'}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,16,0"/>
+            <TextBlock x:Name="StatusText" Text="{l:Tr 'Not running'}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,16,0"/>
         </DockPanel>
     </Grid>
 </Window>

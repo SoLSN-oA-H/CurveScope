@@ -107,6 +107,9 @@ public sealed class Settings
     public int Margin { get; set; } = 0;   // the final validation (hours of tests on these values) is the buffer, not a fixed step back
     public string Depth { get; set; } = "Thorough";     // final validation, each core alone: Thorough = heavy ×2, light ×2 / Standard = ×1 each
     public bool Uniform { get; set; } = false;          // auto tune: one value for all cores instead of a value per core
+    public string StartFrom { get; set; } = "Bios";     // where a new auto tune starts: "Bios" / "All" (StartAll on every core) / "PerCore" (StartCores)
+    public int? StartAll { get; set; }                  // null = not entered or out of range
+    public int[] StartCores { get; set; }               // int.MinValue = not entered or out of range
     public bool AutoVerify { get; set; } = true;
     public bool HuntForever { get; set; } = false;
     public bool Notify { get; set; } = true;

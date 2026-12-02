@@ -64,6 +64,7 @@ public partial class MainWindow : Window
         CpuChip.Text = $"{Topology.CpuName()}  ·  " + T("{0} cores", _cores.Count);
         for (int i = 0; i < _cores.Count; i++) _cards.Add(new CoreVM { Index = i });
         CoreCards.ItemsSource = _cards;
+        FillStart();
         GuideText.Text = Guide;
         _loads = Loads();
         _allLoads = AllCoreLoads(false);
@@ -217,6 +218,90 @@ public partial class MainWindow : Window
         Log(uniform ? T("Auto tune: All Cores.") : T("Auto tune: Per Core."));
         RefreshCards();
     }
+
+    // Home tab: where a new auto tune starts (the BIOS values, or values someone already knows to be stable)
+    bool _startSync;
+    void FillStart()
+    {
+        _startSync = true;
+        StartBox.SelectedIndex = S.StartFrom == "All" ? 1 : S.StartFrom == "PerCore" ? 2 : 0;
+        StartAllBox.Text = S.StartAll?.ToString() ?? "";
+        StartCoresPanel.Children.Clear();
+        for (int i = 0; i < _cores.Count; i++)
+        {
+            var tb = new System.Windows.Controls.TextBox { Width = 40, Tag = i, VerticalAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center,
+                Text = S.StartCores?.Length == _cores.Count && S.StartCores[i] != int.MinValue ? S.StartCores[i].ToString() : "" };
+            tb.TextChanged += StartValue_Changed;
+            var row = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 0, 8, 4) };
+            row.Children.Add(new System.Windows.Controls.TextBlock { Text = $"C{i}", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
+            row.Children.Add(tb);
+            StartCoresPanel.Children.Add(row);
+        }
+        _startSync = false;
+        ShowStart();
+    }
+
+    void StartBox_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_store == null || _startSync) return;
+        S.StartFrom = StartBox.SelectedIndex switch { 1 => "All", 2 => "PerCore", _ => "Bios" };
+        // first use: fill in the values on the CPU now, so only the ones to change need typing
+        var now = _co.Available ? _co.GetAll(_cores.Count) : null;
+        _startSync = true;
+        if (S.StartFrom == "All" && S.StartAll == null && now != null && now.All(v => v != null)) { S.StartAll = now.Max(); StartAllBox.Text = S.StartAll.ToString(); }
+        if (S.StartFrom == "PerCore" && S.StartCores == null && now != null && now.All(v => v != null))
+        {
+            S.StartCores = now.Select(v => v.Value).ToArray();
+            foreach (var tb in StartBoxes()) tb.Text = S.StartCores[(int)tb.Tag].ToString();
+        }
+        _startSync = false;
+        SaveStore();
+        ShowStart();
+        RefreshCards();
+    }
+
+    IEnumerable<System.Windows.Controls.TextBox> StartBoxes() =>
+        StartCoresPanel.Children.OfType<System.Windows.Controls.StackPanel>().SelectMany(p => p.Children.OfType<System.Windows.Controls.TextBox>());
+
+    bool StartOk(int? v) => v is int x && x >= _co.MinCo && x <= 0;
+
+    void StartValue_Changed(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        if (_store == null || _startSync || sender is not System.Windows.Controls.TextBox tb) return;
+        int? v = int.TryParse(tb.Text.Trim().Replace('−', '-'), out int x) ? x : null;
+        bool ok = StartOk(v);
+        tb.Foreground = ok || tb.Text.Trim() == "" ? Theme.Text : Palette.Bad;
+        if (tb == StartAllBox) S.StartAll = ok ? v : null;
+        else
+        {
+            if (S.StartCores?.Length != _cores.Count) S.StartCores = Enumerable.Repeat(int.MinValue, _cores.Count).ToArray();
+            S.StartCores[(int)tb.Tag] = ok ? v.Value : int.MinValue;
+        }
+        SaveStore();
+    }
+
+    /// <summary>The start values only matter when the next start makes a new tuning record</summary>
+    void ShowStart()
+    {
+        if (StartBox == null || _store == null || _cores == null) return;
+        var t = TuneState;
+        bool newRecord = !Usable(t, _cores.Count) || t.Uniform != S.Uniform || TuneComplete(t);
+        StartAllBox.Visibility = StartBox.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        StartCoresPanel.Visibility = StartBox.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+        StartPanel.IsEnabled = newRecord;
+        StartHint.Text = !newRecord ? T("Used when a new auto tune starts. The current record continues where it stopped.")
+                       : StartBox.SelectedIndex == 0 ? ""
+                       : T("For values you already know are stable. They are checked once with all cores loaded together, then the search goes deeper from there.");
+        StartHint.Visibility = _cts == null && StartHint.Text != "" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Where a new tuning record starts. null = an entered value is missing or out of range</summary>
+    int[] StartValues(int[] bios) => S.StartFrom switch
+    {
+        "All" => StartOk(S.StartAll) ? Enumerable.Repeat(S.StartAll.Value, bios.Length).ToArray() : null,
+        "PerCore" => S.StartCores?.Length == bios.Length && S.StartCores.All(v => StartOk(v)) ? (int[])S.StartCores.Clone() : null,
+        _ => bios
+    };
 
     string SelectedMode => ModeHunt.IsChecked == true ? "Hunt" : ModeVerify.IsChecked == true ? "Verify" : "Tune";
 
@@ -395,6 +480,7 @@ public partial class MainWindow : Window
             // an automatic continue after a crash always continues the record as it is
             bool auto = _autoResuming; _autoResuming = false;
             bool otherStyle = Usable(t, _cores.Count) && t.Uniform != S.Uniform && !auto && !NoDialogs;
+            int[] from = bios;   // where the search starts: the BIOS values, or for a new record the values from the Home tab
             if (Usable(t, _cores.Count) && !otherStyle)
             {
                 if (TuneComplete(t))
@@ -406,20 +492,23 @@ public partial class MainWindow : Window
             }
             else
             {
+                from = StartValues(bios);
+                if (from == null) { Say(T("Enter whole numbers from {0} to 0 as the starting values.", _co.MinCo)); return null; }
                 string msg = S.Uniform
-                    ? T("Start auto tune with All Cores (one value for all cores)?\n\n1. Every core starts at {0} (the current value closest to 0) and is tested with all cores loaded together. If that fails, the value moves toward 0 until it passes.\n2. The value goes deeper for all cores at once, 4 at a time, then 1 at a time near the limit. Every step is tested with all cores together (about {1} per step).\n3. Each core is then tested alone at that value.\n\nThe result is one value to enter in the BIOS (Curve Optimizer, All Cores). Expected PC freezes: about 2. You can stop at any time and resume later. The long tests run afterwards, in step 2.\n\nPast the stability limit the PC may freeze or restart. Open CurveScope after the restart: the result is recorded and the run continues. Save your work first.",
-                        Math.Clamp(bios.Max(), _co.MinCo, 0), FormatHours(_searchAll.Sum(l => l.Seconds + 10.0)))
-                    : T("Start auto tune?\n\n1. The current values [{0}] are tested with all cores loaded together. If that fails, the values move toward 0 until it passes.\n2. All cores go deeper together until something fails.\n3. Then one core at a time goes deeper. Every step is tested with that core alone and with all cores together (about {1} per step). Only one value changes at a time, so the cause is known even if the PC crashes.\n\nYou can stop at any time and resume later. The long tests run afterwards, in step 2.\n\nPast the stability limit the PC may freeze or restart. Open CurveScope after the restart: the result is recorded and the run continues. Save your work first.",
-                        string.Join(", ", bios), FormatHours(StepSeconds(null)));
+                    ? T("Start auto tune with All Cores (one value for all cores)?\n\n1. Every core starts at {0} (the starting value closest to 0) and is tested with all cores loaded together. If that fails, the value moves toward 0 until it passes.\n2. The value goes deeper for all cores at once, 4 at a time, then 1 at a time near the limit. Every step is tested with all cores together (about {1} per step).\n3. Each core is then tested alone at that value.\n\nThe result is one value to enter in the BIOS (Curve Optimizer, All Cores). Expected PC freezes: about 2. You can stop at any time and resume later. The long tests run afterwards, in step 2.\n\nPast the stability limit the PC may freeze or restart. Open CurveScope after the restart: the result is recorded and the run continues. Save your work first.",
+                        Math.Clamp(from.Max(), _co.MinCo, 0), FormatHours(_searchAll.Sum(l => l.Seconds + 10.0)))
+                    : T("Start auto tune?\n\n1. The starting values [{0}] are tested with all cores loaded together. If that fails, the values move toward 0 until it passes.\n2. All cores go deeper together until something fails.\n3. Then one core at a time goes deeper. Every step is tested with that core alone and with all cores together (about {1} per step). Only one value changes at a time, so the cause is known even if the PC crashes.\n\nYou can stop at any time and resume later. The long tests run afterwards, in step 2.\n\nPast the stability limit the PC may freeze or restart. Open CurveScope after the restart: the result is recorded and the run continues. Save your work first.",
+                        string.Join(", ", from), FormatHours(StepSeconds(null)));
                 if (otherStyle) msg += "\n\n" + (S.Uniform ? T("The unfinished Per Core tuning record is replaced by this run.") : T("The unfinished All Cores tuning record is replaced by this run."));
                 if (!NoDialogs && MessageBox.Show(this, msg, "CurveScope", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) return null;
                 st = new AutoState { Schema = 5, Mode = "Tune", BiosValues = bios, Started = DateTime.Now, Floor = _co.MinCo, Uniform = S.Uniform,
-                    Cores = Enumerable.Range(0, _cores.Count).Select(i => new AutoCore { Core = i, Value = bios[i] }).ToList() };
+                    Cores = Enumerable.Range(0, _cores.Count).Select(i => new AutoCore { Core = i, Value = from[i] }).ToList() };
+                if (S.StartFrom != "Bios") Log(T("Starting values: [{0}] (entered on the Home tab)", string.Join(", ", from)));
             }
             if (!st.BaseSet)
             {
                 // The search starts from the BIOS values (what the PC runs every day), never at or below a value known to fail
-                foreach (var c in st.Cores) { c.Value = StartValue(st, c, bios[c.Core]); c.Good = null; c.Capped = false; }
+                foreach (var c in st.Cores) { c.Value = StartValue(st, c, from[c.Core]); c.Good = null; c.Capped = false; }
                 // one value for all cores: every core starts at the value closest to 0
                 if (st.Uniform) { int v = st.Cores.Max(c => c.Value); foreach (var c in st.Cores) c.Value = v; }
                 st.TunePhase = "Base"; st.BaseSet = true;
@@ -950,6 +1039,7 @@ public partial class MainWindow : Window
                        : tuneDone ? (uniform ? T("The All Cores value is found") : T("Every core's limit is found"))
                        : T("{0} / {1} cores at their limit", t.Cores.Count(c => t.CoreDone(c)), t.Cores.Count);
         if (StylePerCore != null) { _styleSync = true; StyleUniform.IsChecked = S.Uniform; StylePerCore.IsChecked = !S.Uniform; _styleSync = false; }
+        ShowStart();
         Step2Badge.Text = verifyDone ? "✓ " + T("Done") : Usable(v, _cores.Count) ? StageName(v.VerifyStage) : "";
         Step2Badge.Foreground = verifyDone ? Palette.Good : Palette.Accent2;
         Step2Text.Text = verifyDone ? T("Validated [{0}]", string.Join(", ", verified)) : T("Long tests on the final values");
@@ -969,7 +1059,7 @@ public partial class MainWindow : Window
         NextText.Text =
             running ? (_store.Auto?.Mode == "Verify" ? T("Final validation is running.") : _store.Auto?.Mode == "Hunt" ? T("Looking for the unstable core.") : T("Auto tune is running.")) +
                       " " + T("You can keep using the PC lightly. Heavy use (games, renders) freezes the test until it is quiet again. Minimize to keep running in the notification area.") :
-            mode == "Tune" ? (!Usable(t, _cores.Count) ? T("Press Start auto tune. The current BIOS values are checked with all cores loaded together, then the cores go deeper: first together, then one at a time. About {0} per step.", FormatHours(StepSeconds(null)))
+            mode == "Tune" ? (!Usable(t, _cores.Count) ? T("Press Start auto tune. The starting values are checked with all cores loaded together, then the cores go deeper: first together, then one at a time. About {0} per step.", FormatHours(StepSeconds(null)))
                              : tuneDone ? T("Auto tune is finished. Select step 2, Final validation.")
                              : T("Press Resume to continue where the record stopped. About {0} left; PC crashes expected: up to {1} more.", FormatHours(ExpectedSeconds(t).Tune + ExpectedSeconds(t).Verify), MaxCrashesLeft(t))) :
             mode == "Verify" ? (verifyDone && biosOk ? T("All done. Use your PC as usual. Each time CurveScope opens it checks for WHEA errors and abnormal restarts since last time (Monitor tab).")
@@ -987,7 +1077,7 @@ public partial class MainWindow : Window
             mode == "Verify" && verifyDone ? (T("{0} done", ModeName("Verify")), Palette.Good) :
             resumable ? (T("Stopped: {0}", ModeName(mode)), Palette.Warn) :
             (T("Ready"), Theme.Text);
-        _notifier?.SetStatus("CurveScope — " + (running ? StatusText.Text : T("Idle")));
+        _notifier?.SetStatus("CurveScope — " + (running ? StatusText.Text : T("Not running")));
     }
 
     static string StageName(string s) => s switch
