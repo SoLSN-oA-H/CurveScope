@@ -222,7 +222,9 @@ public sealed class Store
             if (!File.Exists(FilePath)) return;
             string dir = Path.Combine(Dir, "snapshots");
             Directory.CreateDirectory(dir);
-            bool clearing = Auto == null && LastTune == null && LastVerify == null && new FileInfo(FilePath).Length > 2000;
+            // only a save that removes a record that is on the disk now: with no record on either side, every save (a setting,
+            // a typed value) would add a copy and push the real ones (hourly, before-clear) out of the last 48
+            bool clearing = Auto == null && LastTune == null && LastVerify == null && FileHasRecord(FilePath);
             string name = clearing ? $"data-{DateTime.Now:yyyyMMdd-HHmmss}-before-clear.json" : $"data-{DateTime.Now:yyyyMMdd-HH}.json";
             string dst = Path.Combine(dir, name);
             if (File.Exists(dst)) return;
@@ -231,6 +233,19 @@ public sealed class Store
             foreach (var f in old) try { f.Delete(); } catch { }
         }
         catch { }
+    }
+
+    /// <summary>The file on the disk holds a tuning or validation record (unreadable counts as yes, so a copy is kept)</summary>
+    internal static bool FileHasRecord(string path)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+            foreach (var n in new[] { "Auto", "LastTune", "LastVerify" })
+                if (doc.RootElement.TryGetProperty(n, out var e) && e.ValueKind == JsonValueKind.Object) return true;
+            return false;
+        }
+        catch { return true; }
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll")]

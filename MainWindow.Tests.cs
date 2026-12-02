@@ -619,6 +619,19 @@ public partial class MainWindow
             (_store.Auto, _store.LastTune, _store.LastVerify, S.StartFrom, S.StartAll, S.StartCores, S.Uniform) = saved;
         }
 
+        // 8c) A "before clear" copy only when a save removes a record that is on the disk (not on every save without a record)
+        {
+            string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"cs-rec-{Environment.ProcessId}.json");
+            System.IO.File.WriteAllText(tmp, "{\"Version\":6,\"Auto\":{\"Schema\":5},\"LastTune\":null}");
+            bool with = Store.FileHasRecord(tmp);
+            System.IO.File.WriteAllText(tmp, "{\"Version\":6,\"Auto\":null,\"LastTune\":null,\"LastVerify\":null,\"WatchLog\":[\"" + new string('x', 3000) + "\"]}");
+            bool without = !Store.FileHasRecord(tmp);
+            System.IO.File.WriteAllText(tmp, "{broken");
+            bool broken = Store.FileHasRecord(tmp);
+            System.IO.File.Delete(tmp);
+            Check(with && without && broken, $"Snapshot before clearing: record on disk={with}; no record (large file)={without}; unreadable counts as a record={broken}");
+        }
+
         // 9) Migration of a version-4 record through both steps
         {
             var old = new AutoState { Schema = 3, Mode = "Tune", Floor = -50, Cores = new()
