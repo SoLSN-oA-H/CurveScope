@@ -135,10 +135,10 @@
                                             <GridViewColumn Header="{l:Tr 'Value'}" Width="60">
                                                 <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding ValueText}" FontSize="15" FontWeight="SemiBold"/></DataTemplate></GridViewColumn.CellTemplate>
                                             </GridViewColumn>
-                                            <GridViewColumn Header="{l:Tr 'On the CPU now'}" Width="100">
+                                            <GridViewColumn Header="{l:Tr 'On the CPU now'}" Width="112">
                                                 <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding CoText}" FontWeight="Bold" Foreground="{DynamicResource Warn}"/></DataTemplate></GridViewColumn.CellTemplate>
                                             </GridViewColumn>
-                                            <GridViewColumn Header="{l:Tr 'Recommended'}" Width="90">
+                                            <GridViewColumn Header="{l:Tr 'Recommended'}" Width="102">
                                                 <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding RecText}" Foreground="{DynamicResource Accent2}" FontWeight="SemiBold"/></DataTemplate></GridViewColumn.CellTemplate>
                                             </GridViewColumn>
                                             <GridViewColumn Header="BIOS" Width="75">

@@ -4,6 +4,7 @@ using System.Windows.Media;
 using CurveScope.Engine;
 using CurveScope.Model;
 using CurveScope.Sensors;
+using static CurveScope.L10n;
 
 namespace CurveScope;
 
@@ -95,6 +96,69 @@ public partial class MainWindow
         sw.Close();
         System.IO.File.WriteAllText(UiSnapshotOut + ".log.txt", string.Join("\n", _logLines));
         Application.Current.Shutdown();
+    }
+
+    /// <summary>
+    /// --demo-snapshot: the screens for the README, with made-up values (an auto tune halfway through).
+    /// Nothing from this PC is shown: no CPU name, no sensor values, no event log, no folder path.
+    /// </summary>
+    public static string DemoOut;
+    async Task DemoSnapshot()
+    {
+        await Task.Delay(1500);
+        int n = _cards.Count, k = n / 2;
+        int[] limit = { -27, -22, -30, -25, -19, -24, -28, -21, -26, -23, -29, -20, -25, -22, -27, -24 };
+        var light = _loads.First(l => l.Stage == 'S');
+        string When(double hoursAgo) => DateTime.Now.AddHours(-hoursAgo).ToString("MM/dd HH:mm") + "  ";
+        var st = new AutoState { Schema = 5, Mode = "Tune", TunePhase = "Core", BaseSet = true, BiosValues = Enumerable.Repeat(-10, n).ToArray(),
+                                 Started = DateTime.Now.AddHours(-9.4), TotalSeconds = 9.4 * 3600, Crashes = k + 1 };
+        for (int i = 0; i < n; i++)
+        {
+            var c = new AutoCore { Core = i, Value = -16, Good = -16, UniformDone = true };
+            c.Events.Add(When(9) + T("{0} → {1}", -10, -16));
+            if (i < k)
+            {
+                int g = limit[i % limit.Length];
+                c.Value = g; c.Good = c.SoloOk = c.LastGood = g; c.Capped = true; c.FailedAt = g - 1; c.Failures = 1;
+                c.Events.Add(When(8 - i * 1.8) + T("error at {0}: {1}", g - 1, T("PC crashed during {0}", light.Name)));
+            }
+            st.Cores.Add(c);
+        }
+        var t = st.Cores[k];
+        t.Good = -20; t.Value = -21;
+        t.Events.Add(When(0.2) + T("{0} → {1}", -20, -21));
+        var req = Required(st, t, _loads);
+        t.PassedLoads.AddRange(req.Take(3).Select(i => i.Key));
+        var item = req[3];
+
+        _store.Auto = st;
+        _cts = new CancellationTokenSource();   // shown as running; nothing runs
+        _testingCore = k;
+        _applied = st.Cores.Select(c => (int?)c.Value).ToArray();
+        SetRunning(true);
+        RefreshCards();
+        CpuChip.Text = "AMD Ryzen  ·  " + T("{0} cores", n);
+        VersionText.Text = "";   // the build time of this sample would only confuse
+        TempChip.Text = "Tctl 84 °C  ·  121 W";
+        CoChip.Text = T("Curve Optimizer connected");
+        CoDot.Fill = Palette.Good;
+        foreach (var c in _cards)
+        {
+            c.CoText = $"CO {_applied[c.Index]}";
+            c.LiveText = c.Index == k ? " 5450 MHz  11.3 W" : $"{3000 + c.Index * 37 % 400,5} MHz   0.{3 + c.Index % 5} W";
+        }
+        _cards[k].RunText = $"▶ {item.L.Name}  0:42 / 1:00  (" + T("logical CPU {0}", string.Join("·", LpsFor(k, item.L.Where))) + ")";
+        StatusText.Text = T("Core {0} at {1}  ·  {2}  ·  {3}", k, t.Value, ItemLabel(st, item), item.L.Name);
+        Progress.Value = 0.7;
+        await Task.Delay(600);
+        Snapshot(DemoOut + "_home.png");
+
+        var sw = new SettingsWindow(S) { Owner = this, WindowStartupLocation = WindowStartupLocation.Manual, Left = -30000, Top = -30000, ShowActivated = false, SizeToContent = SizeToContent.Height };
+        sw.DataPath.Text = @"%LOCALAPPDATA%\CurveScope";
+        sw.Show();
+        await Task.Delay(800);
+        SnapshotOf(sw, DemoOut + "_settings.png");
+        Environment.Exit(0);   // nothing to restore: no value was written
     }
 
     /// <summary>--load-test: all-core loads, the performance measurement and the load watch on real hardware (CO not changed)</summary>

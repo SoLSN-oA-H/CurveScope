@@ -16,6 +16,10 @@ It searches each core's limit in the real situation — all cores loaded togethe
 
 ## Features
 
+<img src="docs/home.en.png" alt="Auto tune halfway through (sample values)">
+
+<sub>Auto tune halfway through (sample values)</sub>
+
 - **Finds each core's limit with all cores loaded together**: measuring one core at a time with the others at 0 gives limits that are too optimistic (all cores share one voltage rail). CurveScope keeps every core at its value and moves one core deeper at a time, testing that core alone and all cores together
 - **Or just one value for all cores**: choose “All Cores” on the Home tab and all cores go deeper together at the same value. You enter one number in the BIOS (All Cores), and it is expected to cost about 2 freezes
 - **Fully automatic, even through freezes**: if the PC freezes during a test, CurveScope records which core, which value and which test after the restart, and continues at the lock screen before you sign in. When you sign in, the window takes over
@@ -27,6 +31,10 @@ It searches each core's limit in the real situation — all cores loaded togethe
 - **Never writes to the BIOS**: values are applied temporarily during tests only. Stop or restart always brings back the BIOS values
 - **Watches everyday use too**: records WHEA errors, abnormal restarts and GPU driver errors while no test runs, with an "unstable-core scan" to find the core behind them
 - **Four languages, dark mode**: 日本語 · English · 中文 · 한국어, switched without restarting
+
+<img src="docs/settings.en.png" width="480" alt="Settings, grouped by purpose. The defaults work for most people">
+
+<sub>Settings, grouped by purpose. The defaults work for most people</sub>
 
 ## Download
 

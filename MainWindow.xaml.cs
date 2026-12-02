@@ -42,7 +42,11 @@ public partial class MainWindow : Window
     public static bool Background;   // started at boot to continue a run at the lock screen (no window, no dialogs)
     public static Store PreloadedStore;   // loaded by App before the window (for the language)
 
-    public MainWindow() { InitializeComponent(); Theme.TitleBar(this); }
+    public MainWindow()
+    {
+        InitializeComponent(); Theme.TitleBar(this);
+        if (DemoOut != null) { WindowStartupLocation = WindowStartupLocation.Manual; Left = -30000; Top = -30000; ShowActivated = false; ShowInTaskbar = false; Width = 1300; Height = 1110; }
+    }
 
     // ================================================================== Start-up
     void Window_Loaded(object sender, RoutedEventArgs e)
@@ -97,12 +101,12 @@ public partial class MainWindow : Window
         }
 
         _quietNotices = S.AutoResume && !NoDialogs;   // a crash report must not block the automatic continue with a dialog
-        bool crashed = CheckCrash();
+        bool crashed = DemoOut == null && CheckCrash();   // the sample screens show nothing read from this PC
         _quietNotices = false;
-        SyncBios();
+        if (DemoOut == null) SyncBios();
         if (crashed) _store.WatchSince = Max(_store.WatchSince, Whea.BootTime());
         WatchBox.Text = _store.WatchLog.Count == 0 ? T("Nothing recorded yet.") : string.Join("\n", _store.WatchLog);
-        CheckWatch();
+        if (DemoOut == null) CheckWatch();
         RefreshCards();
 
         // Windows shutting down / restarting / signing out: stop, restore BIOS values and clear the marker (so it is not taken for a crash)
@@ -121,9 +125,12 @@ public partial class MainWindow : Window
             catch { }
         };
 
-        new Thread(SensorLoop) { IsBackground = true, Name = "Sensors" }.Start();
-        _timer.Tick += (_, _) => Tick();
-        _timer.Start();
+        if (DemoOut == null)
+        {
+            new Thread(SensorLoop) { IsBackground = true, Name = "Sensors" }.Start();
+            _timer.Tick += (_, _) => Tick();
+            _timer.Start();
+        }
 
         if (StartMinimized) WindowState = WindowState.Minimized;
         if (crashed && _lastCrash is CrashKind.PcCrash or CrashKind.PcCrashNoLog or CrashKind.GpuCrash && S.AutoResume && (!NoDialogs || Background)) BeginAutoResume();
@@ -142,6 +149,7 @@ public partial class MainWindow : Window
         if (LogicTestOut != null) LogicTest();
         if (LoadTestOut != null) _ = LoadTest();
         if (UiSnapshotOut != null) _ = UiSnapshot();
+        if (DemoOut != null) _ = DemoSnapshot();
     }
 
     void LogEngines()
