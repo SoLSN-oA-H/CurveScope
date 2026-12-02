@@ -1,0 +1,214 @@
+<Window x:Class="CurveScope.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:CurveScope"
+        Title="CurveScope" Icon="Assets/CurveScope.ico" Width="1180" Height="900" MinWidth="960" MinHeight="680"
+        Background="{DynamicResource Bg}" FontFamily="{DynamicResource AppFont}" FontSize="13"
+        WindowStartupLocation="CenterScreen" Loaded="Window_Loaded" Closing="Window_Closing" StateChanged="Window_StateChanged">
+    <Grid Margin="12,10,12,8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Top: what is happening (large), the machine, and the main buttons -->
+        <Grid Margin="2,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock x:Name="StatusTitle" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource Good}" TextTrimming="CharacterEllipsis"/>
+                <WrapPanel Margin="0,6,0,0">
+                    <Border Style="{StaticResource Chip}"><TextBlock x:Name="CpuChip" Text="CPU" Style="{StaticResource Muted}"/></Border>
+                    <Border Style="{StaticResource Chip}">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="CoDot" Width="8" Height="8" Fill="{DynamicResource Bad}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="CoChip" Text="Curve Optimizer —" Style="{StaticResource Muted}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Chip}"><TextBlock x:Name="TempChip" Text="{l:Tr 'Temp —'}" Style="{StaticResource Muted}"/></Border>
+                </WrapPanel>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                <StackPanel Width="150" Margin="0,0,10,0">
+                    <ComboBox x:Name="LangBox" Height="26" SelectionChanged="LangBox_SelectionChanged"/>
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Content="{l:Tr 'Settings'}" Height="26" Padding="4,2" Click="Settings_Click"/>
+                        <Button Grid.Column="2" x:Name="UpdateBtn" Content="{l:Tr 'Update'}" Height="26" Padding="4,2" Click="Update_Click"/>
+                    </Grid>
+                    <TextBlock x:Name="VersionText" Style="{StaticResource Muted}" FontSize="11.5" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+                <Button x:Name="StartBtn" Style="{StaticResource Primary}" Content="{l:Tr 'Start'}" MinWidth="150" Height="58" Click="Start_Click"/>
+                <Button x:Name="StopBtn" Style="{StaticResource Danger}" Content="{l:Tr 'Stop'}" MinWidth="96" Height="58" Margin="8,0,0,0" Click="Stop_Click" IsEnabled="False"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- Warning line (pause, crash, countdown) -->
+        <Border Grid.Row="1" x:Name="Banner" Visibility="Collapsed" Margin="2,0,0,8">
+            <TextBlock x:Name="BannerText" TextWrapping="Wrap" Foreground="{DynamicResource Bad}" FontWeight="SemiBold"/>
+        </Border>
+
+        <TabControl Grid.Row="2" x:Name="Tabs" SelectedIndex="0">
+            <TabItem Header="{l:Tr 'Home'}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,0,4,0">
+
+                        <GroupBox Header="{l:Tr 'Steps'}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel x:Name="ModePanel" Margin="0,4,16,0">
+                                    <RadioButton x:Name="ModeTune" GroupName="mode" IsChecked="True" Style="{StaticResource Step}" Checked="Mode_Checked">
+                                        <DockPanel>
+                                            <TextBlock x:Name="Step1Badge" DockPanel.Dock="Right" FontWeight="SemiBold" Margin="10,0,0,0"/>
+                                            <StackPanel>
+                                                <TextBlock Text="{l:Tr '1  Auto tune'}" FontWeight="SemiBold"/>
+                                                <TextBlock x:Name="Step1Text" Text="{l:Tr 'Find each core\'s limit'}" Style="{StaticResource Hint}"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </RadioButton>
+                                    <StackPanel Margin="22,-4,0,10">
+                                        <RadioButton x:Name="StylePerCore" Style="{StaticResource Choice}" GroupName="style" IsChecked="True" Checked="Style_Checked" Margin="0,0,0,3"
+                                                     Content="{l:Tr 'Per Core (deepest result)'}"/>
+                                        <RadioButton x:Name="StyleUniform" Style="{StaticResource Choice}" GroupName="style" Checked="Style_Checked" Margin="0"
+                                                     Content="{l:Tr 'All Cores (simplest: one number in the BIOS, fewer freezes)'}"/>
+                                    </StackPanel>
+                                    <RadioButton x:Name="ModeVerify" GroupName="mode" Style="{StaticResource Step}" Checked="Mode_Checked">
+                                        <DockPanel>
+                                            <TextBlock x:Name="Step2Badge" DockPanel.Dock="Right" FontWeight="SemiBold" Margin="10,0,0,0"/>
+                                            <StackPanel>
+                                                <TextBlock Text="{l:Tr '2  Final validation'}" FontWeight="SemiBold"/>
+                                                <TextBlock x:Name="Step2Text" Text="{l:Tr 'Long tests on the final values'}" Style="{StaticResource Hint}"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </RadioButton>
+                                    <DockPanel Margin="22,0,0,8">
+                                        <TextBlock x:Name="Step3Badge" DockPanel.Dock="Right" FontWeight="SemiBold" Margin="10,0,0,0"/>
+                                        <StackPanel>
+                                            <TextBlock Text="{l:Tr '3  Apply in BIOS'}" FontWeight="SemiBold"/>
+                                            <TextBlock x:Name="Step3Text" Text="{l:Tr 'Enter the validated values'}" Style="{StaticResource Hint}"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <RadioButton x:Name="ModeHunt" GroupName="mode" Style="{StaticResource Step}" Checked="Mode_Checked" Margin="0,4,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="{l:Tr 'Unstable-core scan'}" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{l:Tr 'Find the core behind crashes or WHEA errors in everyday use'}" Style="{StaticResource Hint}"/>
+                                        </StackPanel>
+                                    </RadioButton>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Margin="0,4,0,0">
+                                    <TextBlock Text="{l:Tr 'Next'}" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="NextText" TextWrapping="Wrap" Margin="0,4,0,0" LineHeight="19"/>
+                                    <Button x:Name="ResetBtn" Style="{StaticResource Subtle}" Content="{l:Tr 'Delete records…'}" HorizontalAlignment="Left" Margin="0,12,0,0" Click="Reset_Click"/>
+                                </StackPanel>
+                            </Grid>
+                        </GroupBox>
+
+                        <GroupBox>
+                            <GroupBox.Header>
+                                <TextBlock x:Name="ModeTitle" Text="{l:Tr 'Cores'}"/>
+                            </GroupBox.Header>
+                            <StackPanel>
+                                <DockPanel Margin="0,2,0,6">
+                                    <ProgressBar x:Name="OverallBar" DockPanel.Dock="Right" Width="220" Height="12" Maximum="1" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="OverallText" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,12,0" TextTrimming="CharacterEllipsis"/>
+                                </DockPanel>
+                                <ListView x:Name="CoreCards">
+                                    <ListView.View>
+                                        <GridView AllowsColumnReorder="False">
+                                            <GridViewColumn Header="{l:Tr 'Core'}" Width="70">
+                                                <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Name}" FontWeight="SemiBold"/></DataTemplate></GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{l:Tr 'State'}" Width="120">
+                                                <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding StateText}" Foreground="{Binding StateFg}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></DataTemplate></GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{l:Tr 'Value'}" Width="60">
+                                                <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding ValueText}" FontSize="15" FontWeight="SemiBold"/></DataTemplate></GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{l:Tr 'On the CPU now'}" Width="100">
+                                                <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding CoText}" FontWeight="Bold" Foreground="{DynamicResource Warn}"/></DataTemplate></GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{l:Tr 'Recommended'}" Width="90">
+                                                <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding RecText}" Foreground="{DynamicResource Accent2}" FontWeight="SemiBold"/></DataTemplate></GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="BIOS" Width="75">
+                                                <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding BiosText}" Style="{StaticResource Muted}"/></DataTemplate></GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{l:Tr 'Progress'}" Width="250">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Width="236">
+                                                            <TextBlock Text="{Binding HoursText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding HoursText}"/>
+                                                            <ProgressBar Height="8" Margin="0,3,0,0" Maximum="1" Value="{Binding ItemProgress, Mode=OneWay}"/>
+                                                            <TextBlock Text="{Binding RunText}" FontSize="11" Foreground="{DynamicResource Accent2}" TextWrapping="Wrap" MaxHeight="30" TextTrimming="CharacterEllipsis" ToolTip="{Binding RunText}"/>
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{l:Tr 'Clock · power'}" Width="140">
+                                                <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding LiveText}" FontFamily="Cascadia Mono, Consolas" FontSize="12"/></DataTemplate></GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{l:Tr 'Last event'}" Width="230">
+                                                <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DetailText}" Style="{StaticResource Muted}" Width="216" TextWrapping="Wrap" MaxHeight="48" TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailText}"/></DataTemplate></GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                        </GridView>
+                                    </ListView.View>
+                                </ListView>
+                            </StackPanel>
+                        </GroupBox>
+
+                        <GroupBox>
+                            <GroupBox.Header>
+                                <TextBlock x:Name="SummaryTitle" Text="{l:Tr 'Recommended BIOS values'}"/>
+                            </GroupBox.Header>
+                            <DockPanel Margin="0,4,0,0">
+                                <Button DockPanel.Dock="Right" Content="{l:Tr 'Copy'}" Click="Copy_Click" MinWidth="80" Height="26" VerticalAlignment="Top"/>
+                                <StackPanel Margin="0,0,16,0">
+                                    <TextBlock x:Name="SummaryText" Text="—" FontFamily="Cascadia Mono, Consolas" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Accent2}"/>
+                                    <TextBlock x:Name="SummaryNote" Style="{StaticResource Hint}" Margin="0,5,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </GroupBox>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="{l:Tr 'Log'}">
+                <DockPanel>
+                    <CheckBox x:Name="ImportantOnly" DockPanel.Dock="Top" Content="{l:Tr 'Important lines only (errors, confirmations, pauses…)'}" Margin="0,0,0,6"
+                              Checked="LogFilter_Changed" Unchecked="LogFilter_Changed"/>
+                    <TextBox x:Name="LogBox" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                             VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
+                </DockPanel>
+            </TabItem>
+            <TabItem Header="{l:Tr 'Monitor'}">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Margin="0,0,0,8" TextWrapping="Wrap"
+                               Text="{l:Tr 'WHEA errors and abnormal restarts recorded while no test was running (everyday use). CurveScope also checks everything since its last start. Rare instability is hard to catch in short tests, so everyday use is the final check.'}"/>
+                    <TextBox x:Name="WatchBox" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                             VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
+                </DockPanel>
+            </TabItem>
+            <TabItem Header="{l:Tr 'Help'}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <TextBlock x:Name="GuideText" TextWrapping="Wrap" LineHeight="22" Margin="6,4"/>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <!-- Status line -->
+        <DockPanel Grid.Row="3" Margin="2,8,0,0">
+            <ProgressBar x:Name="Progress" DockPanel.Dock="Right" Width="240" Height="14" Maximum="1" VerticalAlignment="Center"/>
+            <TextBlock x:Name="StatusText" Text="{l:Tr 'Idle'}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,16,0"/>
+        </DockPanel>
+    </Grid>
+</Window>
