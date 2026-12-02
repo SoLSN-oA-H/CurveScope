@@ -514,5 +514,6 @@
  "Not running": "待機中",
  "⚠ The PC crashed during final validation ({0}). Core {1} had a computation error in this test just before, so only Core {1} was moved {2} toward 0 ({3} → {4}). If the PC crashes again in this test, every core will be moved. Validation continues where it was.": "⚠ Validation 中 ({0}) に PC がクラッシュしました。直前にこのテストで Core {1} が計算エラーを出していたため、Core {1} だけを 0 方向へ {2} 戻しました ({3} → {4})。このテストでもう一度クラッシュしたら、全コアを戻します。Validation は途中から続けます。",
  "Core {0} had a computation error in this same test just before the crash, so it is the most likely cause. Only Core {0} was moved {1} toward 0 and validation continues where it was. If the PC crashes again in this test, every core will be moved.\n\nPress Resume validation to continue.": "クラッシュの直前に、同じテストで Core {0} が計算エラーを出していたので、原因はこのコアの可能性が最も高いです。Core {0} だけを 0 方向へ {1} 戻し、Validation は途中から続けます。このテストでもう一度クラッシュしたら、全コアを戻します。\n\n「Validation を再開」を押すと続きから実行します。",
- "Tests that failed on this PC before run first: {0}": "この PC で以前に失敗したテストを先に実行します: {0}"
+ "Tests that failed on this PC before run first: {0}": "この PC で以前に失敗したテストを先に実行します: {0}",
+ "△ {0}: a computation error appeared after {1}:{2:00}, so the test was stopped on every core right there.": "△ {0}: {1}:{2:00} で計算エラーが出たので、このテストを全コアでその場で打ち切りました。"
 }

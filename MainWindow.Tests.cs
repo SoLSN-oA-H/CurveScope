@@ -600,6 +600,15 @@ public partial class MainWindow
                 $"Logical CPUs: Core0 1T=[{string.Join(",", c0)}] Core1 1T=[{string.Join(",", c1)}] Core0 2T=[{string.Join(",", c0b)}] Core1 float=[{string.Join(",", c1f)}]");
         }
 
+        // 6b) y-cruncher: an error in the output so far stops the run at once (same rule as the final count)
+        {
+            bool pass = ExternalEngines.YcErrorIn("Running BBP:  Passed  Test Speed: 30.1%\r\nRunning SFT:  Passed\r\n");
+            bool fail = ExternalEngines.YcErrorIn("Running BBP:  Passed\r\n\x1b[01;31mRunning FFT:  Failed  Binary Mismatch\r\n");
+            bool crash = ExternalEngines.YcErrorIn("Oops... y-cruncher has crashed.\r\n");
+            bool console = ExternalEngines.YcErrorIn("Running from console...\r\n");
+            Check(!pass && fail && crash && !console, $"y-cruncher error in the output so far: passed={pass} failed={fail} crashed={crash} other text={console}");
+        }
+
         // 6) Prime95 error counting (consecutive lines = 1 error)
         {
             var one = new[] { "[Worker #1] Test 1, 3000 Lucas-Lehmer iterations of M...",

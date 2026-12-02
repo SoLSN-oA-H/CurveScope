@@ -746,10 +746,15 @@ public partial class MainWindow
             Thread.Sleep(150);
         }
         double mhzSum = 0, mhzPeak = 0, wMax = 0, tMax = 0; int samples = 0;
+        double cutAt = -1;
         while (threads.Any(t => t.IsAlive))
         {
             Thread.Sleep(1000);
             double el = sw.Elapsed.TotalSeconds;
+            // A core's test ends at its first computation error (CurveScope stops Prime95 and y-cruncher as soon as their output shows one).
+            // The test has failed then, so it stops on every core now: the core goes back at once instead of waiting at the failed
+            // value until the others finish, and the test runs again sooner. The other cores are tested again in that run anyway.
+            if (cutAt < 0 && results.Any(r => r != null && r.HardErrors > 0)) { cutAt = el; try { testCts.Cancel(); } catch { } }
             var sn = Environment.TickCount64 - Interlocked.Read(ref _snapAt) < 4000 ? _snap : null;
             var clocks = sn?.EffMHz ?? sn?.ReqMHz;
             if (clocks != null && clocks.Any(x => x > 0) && el > 5)   // which part of the V/F curve this test really ran at (a power limit lowers it)
@@ -769,6 +774,7 @@ public partial class MainWindow
         lock (_storeLock) _store.Pending = null;
         bool slept = _sleepHappened;
         run.Seconds = sw.Elapsed.TotalSeconds;
+        if (cutAt >= 0) Log(T("△ {0}: a computation error appeared after {1}:{2:00}, so the test was stopped on every core right there.", load.Name, (int)cutAt / 60, (int)cutAt % 60));
         run.Passes = results.Select(r => r?.Passes ?? 0).ToArray();
         if (samples > 0) run.Telemetry = $" · {mhzSum / samples:0} MHz (peak {mhzPeak:0})" + (wMax > 0 ? $" · {wMax:0} W" : "") + (tMax > 0 ? $" · {tMax:0} °C" : "");
         if (!StillApplied(want))

@@ -514,5 +514,6 @@
  "Not running": "待机",
  "⚠ The PC crashed during final validation ({0}). Core {1} had a computation error in this test just before, so only Core {1} was moved {2} toward 0 ({3} → {4}). If the PC crashes again in this test, every core will be moved. Validation continues where it was.": "⚠ 最终验证（{0}）期间电脑死机。Core {1} 刚在此测试中出现计算错误，因此只将 Core {1} 向 0 回调 {2} 级（{3} → {4}）。如果在此测试中再次死机，将回调所有核心。从中断处继续验证。",
  "Core {0} had a computation error in this same test just before the crash, so it is the most likely cause. Only Core {0} was moved {1} toward 0 and validation continues where it was. If the PC crashes again in this test, every core will be moved.\n\nPress Resume validation to continue.": "死机前不久，Core {0} 在同一测试中出现计算错误，因此它最可能是原因。只将 Core {0} 向 0 回调 {1} 级，从中断处继续验证。如果在此测试中再次死机，将回调所有核心。\n\n点击“继续验证”从中断处继续。",
- "Tests that failed on this PC before run first: {0}": "先运行此前在这台电脑上失败过的测试：{0}"
+ "Tests that failed on this PC before run first: {0}": "先运行此前在这台电脑上失败过的测试：{0}",
+ "△ {0}: a computation error appeared after {1}:{2:00}, so the test was stopped on every core right there.": "△ {0}：在 {1}:{2:00} 出现计算错误，因此立即在所有核心上中止了此测试。"
 }

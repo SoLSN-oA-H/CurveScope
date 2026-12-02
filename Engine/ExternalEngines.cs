@@ -81,6 +81,19 @@ public static class ExternalEngines
     static readonly Regex P95Pass = new(@"Self-test (\S+) passed", RegexOptions.Compiled);
     // y-cruncher: 実際の出力は「Running SFTv4: Passed  Test Speed: …」。Passed でない結果の行はエラー
     static readonly Regex YcResult = new(@"^Running (\S+):\s*(.*)$", RegexOptions.Compiled);
+
+    /// <summary>The y-cruncher output lines in this text show an error: a test result other than Passed, or a crash
+    /// (the same rule the final count uses)</summary>
+    internal static bool YcErrorIn(string text)
+    {
+        foreach (var raw in Regex.Replace(text, @"\x1b\[[0-9;]*[A-Za-z]", "").Split('\n'))
+        {
+            var line = raw.Trim();
+            var m = YcResult.Match(line);
+            if ((m.Success && !m.Groups[2].Value.StartsWith("Passed")) || line.Contains("has crashed")) return true;
+        }
+        return false;
+    }
     static readonly Regex YcSpeed = new(@"Test Speed:\s*([0-9.]+)\s*\*\s*10\^([0-9]+)", RegexOptions.Compiled);
     static readonly Regex YcWords = new(@"\b(error|failed|failure|mismatch|exception)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
@@ -520,9 +533,22 @@ public static class ExternalEngines
         var stall = new StallWatch();
         using var burstStop = new ManualResetEventSlim(false);
         var burstThread = burst ? StartBurst(p, () => burstStop.IsSet) : null;
+        // the output so far already shows an error: stop here (the run has failed; waiting would only keep the core at a bad value)
+        int seen = 0;
+        bool ErrorSoFar()
+        {
+            string add;
+            lock (sb) { if (sb.Length <= seen) return false; add = sb.ToString(seen, sb.Length - seen); }
+            int end = add.LastIndexOf('\n');
+            if (end < 0) return false;   // only complete lines
+            seen += end + 1;
+            return YcErrorIn(add[..(end + 1)]);
+        }
+        bool errorStop = false;
         while (!p.HasExited && sw.Elapsed.TotalSeconds - paused < seconds + perTest + 90 && !ct.IsCancellationRequested)
         {
             Thread.Sleep(1000);
+            if (ErrorSoFar()) { errorStop = true; break; }
             if (gate?.Requested == true) { paused += Hold(p, gate, ct); stall = new StallWatch(); if (ct.IsCancellationRequested) break; }
             if (sec < seconds) onSecond?.Invoke(sec + secOffset);
             sec++;
@@ -533,7 +559,7 @@ public static class ExternalEngines
         try { burstThread?.Join(4000); } catch { }
         r.Seconds = (int)Math.Min(sw.Elapsed.TotalSeconds - paused, seconds);
         r.PausedSeconds = paused;
-        bool timedOut = !p.HasExited && !ct.IsCancellationRequested && !r.Stalled;   // 自分で止めた場合は異常に数えない
+        bool timedOut = !p.HasExited && !ct.IsCancellationRequested && !r.Stalled && !errorStop;   // 自分で止めた場合は異常に数えない
         try { if (!p.HasExited) { p.Kill(true); p.WaitForExit(5000); } } catch { }
         try { r.ExitCode = p.ExitCode; } catch { }
         string all;

@@ -514,5 +514,6 @@
  "Not running": "대기 중",
  "⚠ The PC crashed during final validation ({0}). Core {1} had a computation error in this test just before, so only Core {1} was moved {2} toward 0 ({3} → {4}). If the PC crashes again in this test, every core will be moved. Validation continues where it was.": "⚠ 최종 검증 ({0}) 중 PC가 다운되었습니다. 직전에 이 테스트에서 Core {1}에 계산 오류가 있었으므로 Core {1}만 0 쪽으로 {2} 되돌렸습니다 ({3} → {4}). 이 테스트에서 다시 다운되면 모든 코어를 되돌립니다. 검증은 이어서 진행합니다.",
  "Core {0} had a computation error in this same test just before the crash, so it is the most likely cause. Only Core {0} was moved {1} toward 0 and validation continues where it was. If the PC crashes again in this test, every core will be moved.\n\nPress Resume validation to continue.": "다운 직전에 같은 테스트에서 Core {0}에 계산 오류가 있었으므로 이 코어가 원인일 가능성이 가장 높습니다. Core {0}만 0 쪽으로 {1} 되돌리고 검증은 이어서 진행합니다. 이 테스트에서 다시 다운되면 모든 코어를 되돌립니다.\n\n검증 재개를 누르면 이어서 진행합니다.",
- "Tests that failed on this PC before run first: {0}": "이 PC에서 이전에 실패한 테스트를 먼저 실행합니다: {0}"
+ "Tests that failed on this PC before run first: {0}": "이 PC에서 이전에 실패한 테스트를 먼저 실행합니다: {0}",
+ "△ {0}: a computation error appeared after {1}:{2:00}, so the test was stopped on every core right there.": "△ {0}: {1}:{2:00}에 계산 오류가 발생하여 이 테스트를 모든 코어에서 즉시 중단했습니다."
 }
