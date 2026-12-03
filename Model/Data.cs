@@ -72,7 +72,7 @@ public sealed class AutoState
     //         Core = one core at a time goes deeper; every step is tested with that core alone and with all cores together
     public string TunePhase { get; set; } = "Base";
     public int Crashes { get; set; }               // PC crashes during this run (repeated crashes are a risk for Windows itself)
-    public List<string> GpuExcused { get; set; } = new();   // crashes after a graphics driver error that were not counted (once per test and values)
+    public List<string> GpuExcused { get; set; } = new();   // crash keys not counted after a graphics driver error or a display change (once per test and values; twice after a display change)
     public string LastCrashKey { get; set; }       // the test and values of the last crash (the same point twice in a row holds the automatic continue)
     public string HoldReason { get; set; }         // why the automatic continue waits for the user (null = it may continue)
     public DateTime? LastCrashAt { get; set; }     // when the last PC crash of this run was recorded

@@ -1840,7 +1840,11 @@ public partial class MainWindow
     // ================================================================== After a crash
     /// <summary>If a test was running when the PC or the app died, record it. true = a marker was found</summary>
     CrashKind _lastCrash = CrashKind.None;
-    string _lastGpu;   // the graphics driver errors behind the last GpuCrash
+    string _lastGpu;   // the graphics driver errors / display changes behind the last GpuCrash
+    static readonly TimeSpan DisplayHangLead = TimeSpan.FromMinutes(3);   // seen: a display change, then a driver hang 2-2.5 min later
+    static readonly TimeSpan DisplayBootSettle = TimeSpan.FromMinutes(1); // monitors re-found after a start show up as removals (seen up to 6 s)
+    bool _lastDisplayChange;   // the last GpuCrash came after a display change (outside the CPU's reach, so excused up to twice)
+    const int MaxDisplayExcuses = 2;   // crashes not counted at one test and values when a display changed before them
     bool CheckCrash()
     {
         var p = _store.Pending;
@@ -1852,9 +1856,23 @@ public partial class MainWindow
             rebooted && Whea.UnexpectedReboots(p.Started).Count > 0,
             rebooted && Whea.CleanShutdowns(p.Started, boot),
             !rebooted && Whea.AppCrashes(p.Started).Count > 0);
-        // a graphics driver error between the start of the test and the restart: the GPU may have taken the PC down
-        var gpu = rebooted && kind is CrashKind.PcCrash or CrashKind.PcCrashNoLog ? Whea.GpuDriverErrors(p.Started, boot) : new();
-        _lastGpu = gpu.Count > 0 ? string.Join(" / ", gpu.Take(2).Select(g => $"{g.Time:HH:mm:ss} {g.Text}")) : null;
+        // a graphics driver error between the start of the test and the restart: the GPU may have taken the PC down.
+        // A display that dropped off or changed mode counts too: the driver can hang minutes later without logging an error
+        // first, so the window starts a few minutes before the test, but not in the first minute after the previous Windows
+        // start (monitors are found again then, which Windows logs as removals).
+        var gpu = new List<(DateTime Time, string Text)>();
+        _lastDisplayChange = false;
+        if (rebooted && kind is CrashKind.PcCrash or CrashKind.PcCrashNoLog)
+        {
+            var from = p.Started - DisplayHangLead;
+            if (Whea.StartBefore(p.Started) is DateTime prev && prev + DisplayBootSettle > from) from = prev + DisplayBootSettle;
+            var display = Whea.DisplayChanges(from, boot);
+            _lastDisplayChange = display.Count > 0;
+            gpu.AddRange(Whea.GpuDriverErrors(p.Started, boot));
+            gpu.AddRange(display);
+            gpu.Sort((a, b) => a.Time.CompareTo(b.Time));
+        }
+        _lastGpu = gpu.Count > 0 ? string.Join(" / ", gpu.Take(2).Select(g => $"{g.Time:HH:mm:ss} {g.Text}")) + (gpu.Count > 2 ? $" (+{gpu.Count - 2})" : "") : null;
         kind = _lastCrash = CrashLogic.WithGpu(kind, gpu.Count > 0);
         HandleCrash(kind, p, st);
         _store.Pending = null;
@@ -1897,13 +1915,17 @@ public partial class MainWindow
         {
             // Not ignored, only re-tested: an unstable CPU can also take the graphics driver down, and then the same test
             // at the same values crashes again and is counted. A one-off graphics driver failure does not cost a core its value.
+            // A display that was switched off, unplugged or changed mode is outside the CPU's reach, so after one it may be
+            // excused once more. Not more: displays drop off often (monitor sleep, the app's own mode queries), and a CPU crash
+            // can reset the display on its way down, so a crash that keeps coming back at the same point is counted.
             string key = crashKey;
             string gpu = _lastGpu ?? "?";
-            if (!st.GpuExcused.Contains(key))
+            int excused = st.GpuExcused.Count(k => k == key);
+            if (excused == 0 || _lastDisplayChange && excused < MaxDisplayExcuses)
             {
                 st.GpuExcused.Add(key);
-                Log(T("Last time, the PC crashed during {0}{1} right after a graphics driver error ({2}). Not counted this once: the same test runs again with the same values.", where, name, gpu));
-                Notice(T("Last time, the PC froze or crashed during {0}, right after the graphics driver reported an error ({1}).\n\nThat is often the graphics card or its driver, not Curve Optimizer, so this crash is not counted: the same test runs again with the same values. If the PC crashes again at the same point, it is counted as an error.\n\nPress Resume to continue.", name, gpu) + evidence);
+                Log(T("Last time, the PC crashed during {0}{1} right after a graphics driver error or a display change ({2}). Not counted: the same test runs again with the same values.", where, name, gpu));
+                Notice(T("Last time, the PC froze or crashed during {0}, right after a graphics driver error or a display change ({1}).\n\nThat is often the graphics card or its driver, not Curve Optimizer, so this crash is not counted: the same test runs again with the same values. If the PC keeps crashing at the same point, it is counted as an error.\n\nDo not switch displays on or off or change display settings while a test runs.\n\nPress Resume to continue.", name, gpu) + evidence);
                 return;
             }
             Log(T("The PC crashed again at the same point; there was a graphics driver error before it too ({0}). This time it is counted as an error.", gpu));

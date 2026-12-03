@@ -496,6 +496,20 @@ public partial class MainWindow
             HandleCrash(CrashKind.GpuCrash, new Pending { Core = -2, Load = "T-1", Started = DateTime.Now }, a);
             Check(first && second && a.TunePhase == "All" && a.Cores[0].Value == -34,
                 $"Graphics driver crash: 1st not counted (Core 1 stays {(first ? -34 : c.Cores[1].Value)}), 2nd at the same point counted (→ {c.Cores[1].Value}, failedAt {c.Cores[1].FailedAt}); all-together phase kept ({a.TunePhase})");
+            // a display change before the crash: not counted twice at the same point, the third time counted
+            var d = MkG("Core");
+            bool kept;
+            try
+            {
+                _lastDisplayChange = true;
+                HandleCrash(CrashKind.GpuCrash, pc, d);
+                HandleCrash(CrashKind.GpuCrash, pc, d);
+                kept = d.Cores[1].Value == -34 && d.Cores[1].FailedAt == null && d.GpuExcused.Count == 2;
+                HandleCrash(CrashKind.GpuCrash, pc, d);
+            }
+            finally { _lastDisplayChange = false; }
+            Check(kept && d.Cores[1].Value == -30 && d.Cores[1].FailedAt == -34,
+                $"Display change crash: twice not counted (Core 1 {(kept ? -34 : d.Cores[1].Value)}), the third time at the same point counted (→ {d.Cores[1].Value})");
         }
 
         // 2e) A crash after a restart is attributed by phase: base → all cores back off; all-together → back to the last good combination; one core → that core

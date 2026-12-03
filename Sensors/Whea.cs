@@ -195,6 +195,58 @@ public static class Whea
         return list;
     }
 
+    /// <summary>
+    /// Display changes between two times: a monitor that dropped off the bus (Kernel-PnP 1010 for a DISPLAY\ device: switched off,
+    /// unplugged, or lost after a mode it cannot show) and display mode changes (Display 4107). A graphics driver can hang a few
+    /// minutes after such a change and take the PC down before it logs any error of its own.
+    /// </summary>
+    public static List<(DateTime Time, string Text)> DisplayChanges(DateTime since, DateTime until)
+    {
+        var list = new List<(DateTime, string)>();
+        string t = since.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ"), u = until.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+        string when = $"TimeCreated[@SystemTime>='{t}' and @SystemTime<='{u}']";
+        try
+        {
+            var q = new EventLogQuery("Microsoft-Windows-Kernel-PnP/Device Management", PathType.LogName, $"*[System[EventID=1010 and {when}]]");
+            using var reader = new EventLogReader(q);
+            for (EventRecord r = reader.ReadEvent(); r != null; r = reader.ReadEvent())
+                using (r)
+                {
+                    string dev = "";
+                    try { dev = r.Properties.Count > 0 ? r.Properties[0].Value?.ToString() ?? "" : ""; } catch { }
+                    if (!dev.StartsWith(@"DISPLAY\", StringComparison.OrdinalIgnoreCase)) continue;
+                    var parts = dev.Split('\\');
+                    list.Add((r.TimeCreated ?? DateTime.Now, L10n.T("display disconnected ({0})", parts.Length > 1 ? parts[1] : dev)));
+                }
+        }
+        catch { }
+        try
+        {
+            var q = new EventLogQuery("System", PathType.LogName, $"*[System[Provider[@Name='Display'] and EventID=4107 and {when}]]");
+            using var reader = new EventLogReader(q);
+            for (EventRecord r = reader.ReadEvent(); r != null; r = reader.ReadEvent())
+                using (r) list.Add((r.TimeCreated ?? DateTime.Now, L10n.T("display mode changed")));
+        }
+        catch { }
+        list.Sort((a, b) => a.Item1.CompareTo(b.Item1));
+        return list;
+    }
+
+    /// <summary>The last Windows start (EventLog 6005) at or before a time, or null</summary>
+    public static DateTime? StartBefore(DateTime time)
+    {
+        try
+        {
+            string t = time.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+            var q = new EventLogQuery("System", PathType.LogName,
+                $"*[System[Provider[@Name='EventLog'] and EventID=6005 and TimeCreated[@SystemTime<='{t}']]]") { ReverseDirection = true };
+            using var reader = new EventLogReader(q);
+            using var r = reader.ReadEvent();
+            return r?.TimeCreated;
+        }
+        catch { return null; }
+    }
+
     public static DateTime BootTime() => DateTime.Now - TimeSpan.FromMilliseconds(Environment.TickCount64);
 }
 
@@ -212,7 +264,7 @@ public static class CrashLogic
         rebooted ? (unexpectedLog ? CrashKind.PcCrash : cleanLog ? CrashKind.CleanRestart : CrashKind.PcCrashNoLog)
                  : appCrash ? CrashKind.AppCrash : CrashKind.None;
 
-    /// <summary>A PC crash with a graphics driver error during the test becomes GpuCrash (re-tested once before it counts)</summary>
+    /// <summary>A PC crash with a graphics driver error or a display change during the test becomes GpuCrash (re-tested once before it counts)</summary>
     public static CrashKind WithGpu(CrashKind kind, bool gpuError) =>
         gpuError && kind is CrashKind.PcCrash or CrashKind.PcCrashNoLog ? CrashKind.GpuCrash : kind;
 }
