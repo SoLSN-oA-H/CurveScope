@@ -519,5 +519,6 @@
  "✖ Another app now limits which logical CPUs programs may use ({0} of {1} allowed). Stopping: the test cannot load each core as intended.": "✖ ほかのアプリが、プログラムの使える論理 CPU を制限し始めました ({1} 個中 {0} 個のみ)。各コアに狙いどおりの負荷をかけられないので、ストップします。",
  "Another app limits which logical CPUs programs may use ({0} of {1} allowed). CurveScope cannot load each core as intended, so the test does not start. Close that app (for example a tool that sets core affinity or parks cores), then start or resume again.": "ほかのアプリが、プログラムの使える論理 CPU を制限しています ({1} 個中 {0} 個のみ)。これでは各コアに狙いどおりの負荷をかけられないので、テストを始めません。そのアプリ (コアの割り当てやパーキングを変えるツールなど) を閉じてから、もう一度スタートまたは再開してください。",
  "The test did not start": "テストを始めませんでした",
- "⚠ Another app limits which logical CPUs programs may use ({0} of {1} allowed). Tests will not start until it is closed.": "⚠ ほかのアプリが、プログラムの使える論理 CPU を制限しています ({1} 個中 {0} 個のみ)。そのアプリを閉じるまで、テストは始まりません。"
+ "⚠ Another app limits which logical CPUs programs may use ({0} of {1} allowed). Tests will not start until it is closed.": "⚠ ほかのアプリが、プログラムの使える論理 CPU を制限しています ({1} 個中 {0} 個のみ)。そのアプリを閉じるまで、テストは始まりません。",
+ "Core {0} has errors even at 0, so final validation cannot pass. Curve Optimizer is not the cause: check the memory settings, cooling and the power supply.": "Core {0} は 0 でもエラーが出るため、Validation は合格できません。原因は Curve Optimizer ではありません。メモリの設定、冷却、電源を確認してください。"
 }

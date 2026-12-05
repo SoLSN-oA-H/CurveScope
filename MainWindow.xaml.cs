@@ -629,6 +629,11 @@ public partial class MainWindow : Window
         w.Result.ExperimentalAcknowledged = S.ExperimentalAcknowledged;
         w.Result.AutoStartAsked = S.AutoStartAsked;
         w.Result.Uniform = S.Uniform;   // chosen on the Home tab
+        // The starting values are chosen on the Home tab too. Without these, saving Settings reset them: the next auto tune started
+        // from the BIOS values while the Home tab still showed the entered ones.
+        w.Result.StartFrom = S.StartFrom;
+        w.Result.StartAll = S.StartAll;
+        w.Result.StartCores = S.StartCores;
         _store.Settings = w.Result;
         foreach (var st in new[] { _store.Auto, _store.LastTune })
             if (st != null) { st.Margin = S.Margin; st.SecondsPerCore = S.SearchSeconds; }
