@@ -392,6 +392,14 @@ public partial class MainWindow
         while (!ct.IsCancellationRequested)
         {
             if (loads.Count == 0) { Log(T("✖ No usable tests.")); return false; }
+            // A core with errors even at 0 cannot pass validation. Without this stop, an all-core test kept failing on it forever,
+            // and the single-core stage skipped it, so validation could end as "passed" with that core at 0.
+            if (st.Mode == "Verify" && st.Cores.FirstOrDefault(c => c.Stopped) is AutoCore dead)
+            {
+                string msg = T("Core {0} has errors even at 0, so final validation cannot pass. Curve Optimizer is not the cause: check the memory settings, cooling and the power supply.", dead.Core);
+                Log("✖ " + msg); Notice(msg);
+                return false;
+            }
             if (st.Mode == "Verify" && st.VerifyStage != "PerCore")
             {
                 if (st.VerifyStage == "Done") return true;
@@ -621,7 +629,8 @@ public partial class MainWindow
                     if (a < ResumeBelow) break;
                     ShowBanner(head + " " + T("Now: {0:0.00} CPUs ({1}). Continues below {2:0.00}.", a, calm.Breakdown(), ResumeBelow));
                 }
-                if (cts.IsCancellationRequested) { gate.Requested = false; ShowBanner(null); return; }
+                // stopped (or slept) while paused: the BIOS values are on the CPU on purpose, not changed by something else
+                if (cts.IsCancellationRequested) { w.EndedPaused = true; gate.Requested = false; ShowBanner(null); return; }
                 if (!Apply(want)) { w.ApplyFailed = true; gate.Requested = false; try { cts.Cancel(); } catch { } ShowBanner(null); return; }
                 lock (w.Ranges) w.Ranges.Add((from, DateTime.Now));
                 gate.Requested = false;
@@ -844,8 +853,8 @@ public partial class MainWindow
         }
         run.UnknownWhea = wheaAll.Count(x => Whea.CoreOf(x, _smt) == null);
         if (run.Failed.Count > 0 || run.UnknownWhea > 0) { NoteAllFail(load.Id); return run; }
+        if (ct.IsCancellationRequested) { run.Abort = true; return run; }   // stopped before its end: it passed nothing
         if (_store.Auto != null) { _store.Auto.CrashStreak = 0; _store.Auto.HoldReason = null; }   // a test ran to its end
-        if (ct.IsCancellationRequested) { run.Abort = true; return run; }
         if (slept) { Log(T("△ The PC slept during the test; running {0} again.", load.Name)); Thread.Sleep(5000); run.Retry = true; return run; }
         for (int i = 0; i < _cores.Count; i++)
         {
@@ -1068,7 +1077,7 @@ public partial class MainWindow
         Log(T("○ Core {0} ({1}): {2} · {3} · {4:0.0} min — no errors", ac.Core, tested, ItemLabel(st, it), it.L.Name, ran / 60) +
             (passes > 0 ? " " + T("({0} passes)", passes) : "") + (note?.Length > 0 ? $", {note}" : "") +
             ". " + T("{0} / {1} at this value, {2} in total", done, required.Count, FormatHours(total)));
-        st.CrashStreak = 0;
+        st.CrashStreak = 0; st.HoldReason = null;   // a test ran to its end (as in RunAllLoad): a crash after this may continue by itself again
         if (st.Mode == "Tune") return;       // a tuning step is accepted by TuneLoop, after the all-core tests passed too
         if (done < required.Count) return;   // a value counts only when everything it needs has passed
 

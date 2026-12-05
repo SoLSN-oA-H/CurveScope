@@ -519,5 +519,6 @@
  "✖ Another app now limits which logical CPUs programs may use ({0} of {1} allowed). Stopping: the test cannot load each core as intended.": "✖ 其他应用开始限制程序可使用的逻辑 CPU（{1} 个中仅 {0} 个）。无法按预期给每个核心施加负载，因此停止。",
  "Another app limits which logical CPUs programs may use ({0} of {1} allowed). CurveScope cannot load each core as intended, so the test does not start. Close that app (for example a tool that sets core affinity or parks cores), then start or resume again.": "其他应用限制了程序可使用的逻辑 CPU（{1} 个中仅 {0} 个）。这样无法按预期给每个核心施加负载，因此不开始测试。请关闭该应用（例如修改核心分配或核心休眠的工具），然后重新开始或继续。",
  "The test did not start": "测试未开始",
- "⚠ Another app limits which logical CPUs programs may use ({0} of {1} allowed). Tests will not start until it is closed.": "⚠ 其他应用限制了程序可使用的逻辑 CPU（{1} 个中仅 {0} 个）。关闭该应用之前不会开始测试。"
+ "⚠ Another app limits which logical CPUs programs may use ({0} of {1} allowed). Tests will not start until it is closed.": "⚠ 其他应用限制了程序可使用的逻辑 CPU（{1} 个中仅 {0} 个）。关闭该应用之前不会开始测试。",
+ "Core {0} has errors even at 0, so final validation cannot pass. Curve Optimizer is not the cause: check the memory settings, cooling and the power supply.": "核心 {0} 即使为 0 也出错，因此最终验证无法通过。原因不是 Curve Optimizer：请检查内存设置、散热和电源。"
 }

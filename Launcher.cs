@@ -174,7 +174,6 @@ public static class Launcher
         }
     }
 
-    /// <summary>Start the installed copy through the task (no UAC prompt); false = no task</summary>
     /// <summary>Start the installed copy after an update. A window opened from the shortcut is the task's running instance, and the task
     /// ignores a new start while that instance runs (MultipleInstancesPolicy IgnoreNew), so the restart never came. This process is
     /// already elevated, so it starts the new version directly (the child is elevated too); the task is only the fallback.</summary>
@@ -185,6 +184,7 @@ public static class Launcher
         return RunInstalled();
     }
 
+    /// <summary>Start the installed copy through the task (no UAC prompt); false = no task</summary>
     public static bool RunInstalled()
     {
         try { return TaskExists(TaskName) && Schtasks($"/Run /TN \"{TaskName}\"", out _) == 0; } catch { return false; }
@@ -192,7 +192,12 @@ public static class Launcher
 
     public static void SetWatch(bool on)
     {
-        string exe = File.Exists(InstalledExe) ? InstalledExe : Environment.ProcessPath;
+        // The tasks run with the highest privileges, the boot task before anyone signs in. They must start the copy in Program Files,
+        // which only administrators can change: an exe in Downloads or a build folder can be replaced by any program the user runs,
+        // and that program would then start elevated at the next boot without a UAC prompt. Not installed yet → install first
+        // (Install copies CurveScope there and comes back here).
+        if (on && !File.Exists(InstalledExe)) { Install(true); return; }
+        string exe = InstalledExe;
         if (on)
         {
             Register(WatchTask, TaskXml(exe, "--minimized", true));
