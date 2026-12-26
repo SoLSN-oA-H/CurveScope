@@ -359,7 +359,19 @@ public partial class MainWindow
     /// <summary>Write every core and read it back</summary>
     bool Apply(Func<int, int> want)
     {
-        if (_store.AppliedAt == null) { lock (_storeLock) _store.AppliedAt = DateTime.Now; SaveStore(); }   // before the first write: from now on the CPU holds our values
+        lock (_storeLock)
+        {
+            if (_store.AppliedAt == null)
+            {
+                _store.AppliedAt = DateTime.Now;   // persist the recovery marker before the first write
+                if (!SaveStore(beforeTest: true))
+                {
+                    _store.AppliedAt = null;
+                    _store.Pending = null;
+                    return false;
+                }
+            }
+        }
         for (int i = 0; i < _cores.Count; i++)
         {
             int w = want(i);
@@ -459,8 +471,11 @@ public partial class MainWindow
         Ui(() => Log("  " + (st.Mode == "Verify" ? T("Applied [{0}] (validation values on all cores, load on Core {1})", string.Join(", ", _applied), ac.Core)
                                                  : st.Mode == "Tune" ? T("Applied [{0}] (Core {1} at {2}, others at their known-good values)", string.Join(", ", _applied), ac.Core, ac.Value)
                                                  : T("Applied [{0}] (Core {1} at {2}, others at 0)", string.Join(", ", _applied), ac.Core, ac.Value))));
-        lock (_storeLock) _store.Pending = new Pending { Core = ac.Core, Value = ac.Value, Load = load.Id, Started = DateTime.Now };
-        SaveStore();
+        lock (_storeLock)
+        {
+            _store.Pending = new Pending { Core = ac.Core, Value = ac.Value, Load = load.Id, Started = DateTime.Now };
+            if (!SaveStore(beforeTest: true)) { _store.Pending = null; return Outcome.Abort; }
+        }
         _testingCore = ac.Core;
         string label = ItemLabel(st, item);
         Ui(() =>
@@ -483,11 +498,21 @@ public partial class MainWindow
         var watch = StartLoadWatch(st, ac, load, Want, gate, testCts);
         var started = DateTime.Now;
         var sw = Stopwatch.StartNew();
-        var res = load.Run(lps, secs, testCts.Token, sec => Ui(() =>
+        TestRun res;
+        try
         {
-            Progress.Value = Math.Min(1, (sec + 1.0) / secs);
-            _cards[ac.Core].RunText = $"▶ {load.Name}  {(sec + 1) / 60}:{(sec + 1) % 60:00} / {secs / 60}:{secs % 60:00}  (" + T("logical CPU {0}", string.Join("·", lps)) + ")";
-        }), gate);
+            res = load.Run(lps, secs, testCts.Token, sec => Ui(() =>
+            {
+                Progress.Value = Math.Min(1, (sec + 1.0) / secs);
+                _cards[ac.Core].RunText = $"▶ {load.Name}  {(sec + 1) / 60}:{(sec + 1) % 60:00} / {secs / 60}:{secs % 60:00}  (" + T("logical CPU {0}", string.Join("·", lps)) + ")";
+            }), gate);
+        }
+        catch (Exception ex)
+        {
+            // e.g. the engine's config file could not be written: not a result for this value, handled like a test that did not start
+            ExternalEngines.KillAll();
+            res = new TestRun(0, false, false, ex.Message, 0, 0);
+        }
         watch.Finish();
         double ran = Math.Max(0, sw.Elapsed.TotalSeconds - res.Paused);
         _testCts = null;
@@ -495,6 +520,12 @@ public partial class MainWindow
         _testingCore = -1;
         lock (_storeLock) _store.Pending = null;
         bool slept = _sleepHappened;
+        if (watch.Error is Exception watchError)
+        {
+            ShowBanner(null);
+            Log(T("✖ The CPU load monitor failed. Stopping the test: {0}", watchError.Message));
+            return Outcome.Abort;
+        }
         if (watch.ApplyFailed) return Outcome.Abort;
 
         // WHEA: events with a known core go to that core, unknown ones to the tested core. Events while paused (BIOS values) are ignored.
@@ -522,12 +553,13 @@ public partial class MainWindow
             if (slept) { Log(T("△ Core {0} ({1}): the PC slept during {2}. Not counted; the test runs again.", ac.Core, ac.Value, load.Name)); Thread.Sleep(3000); return Outcome.Paused; }
         }
 
-        // WHEA on another core: in validation that core is at its candidate value too, so it fails. Otherwise just record it.
+        // In validation, one failure can move every core before the rest of this result is handled.
+        var testedValues = st.Mode == "Verify" && wheaOther.Count > 0 ? st.Cores.Select(c => c.Value).ToArray() : null;
         foreach (var g in wheaOther)
         {
             var oc = st.Cores.FirstOrDefault(c => c.Core == g.Key);
             if (oc == null) continue;
-            if (st.Mode == "Verify") Fail(st, oc, T("WHEA ×{0} on Core {1} while testing Core {2}", g.Count(), g.Key, ac.Core), null);
+            if (st.Mode == "Verify") Fail(st, oc, T("WHEA ×{0} on Core {1} while testing Core {2}", g.Count(), g.Key, ac.Core), null, testedValues[oc.Core]);
             else if (st.Mode == "Tune") Demote(st, oc, T("WHEA ×{0} on Core {1} while testing Core {2}", g.Count(), g.Key, ac.Core));
             else Log(T("⚠ WHEA ×{0} on Core {1} (at value 0). That core may be unstable even at 0.", g.Count(), g.Key));
         }
@@ -535,6 +567,14 @@ public partial class MainWindow
         string why = res.Errors > 0 ? T("{0}: {1} computation error(s)", load.Name, res.Errors) + (res.Note.Length > 0 ? $" ({res.Note})" : "")
                    : whea.Count > 0 ? T("WHEA ×{0} during {1}", whea.Count, load.Name)
                    : null;
+        if (why == null && testedValues != null && ac.Value != testedValues[ac.Core])
+        {
+            // an error on another core moved this core: nothing here (not a pass, not an early end) belongs to its new value
+            Log(T("△ Core {0} moved from {1} to {2} after an error on another core. {3} is not counted and runs again.", ac.Core, testedValues[ac.Core], ac.Value, load.Name));
+            ac.Doubt = null;
+            SaveStore();
+            return Outcome.Retry;
+        }
         if (why == null && res.Exited)
         {
             if (ac.Doubt == load.Id) { why = T("{0}: ended early or stalled twice in a row", load.Name); ac.Doubt = null; }
@@ -556,7 +596,7 @@ public partial class MainWindow
 
         st.TotalSeconds += ran;
         Outcome result;
-        if (why != null) { Fail(st, ac, why, load.Id); result = Outcome.Fail; }
+        if (why != null) { Fail(st, ac, why, load.Id, testedValues?[ac.Core]); result = Outcome.Fail; }
         else
         {
             Pass(st, ac, item, ran, res.Passes, required, res.Note + (watch.Pauses > 0 ? (res.Note.Length > 0 ? ", " : "") + T("paused {0}× and continued", watch.Pauses) : ""));
@@ -581,6 +621,7 @@ public partial class MainWindow
     sealed class LoadWatch
     {
         public volatile bool Stop, ApplyFailed, EndedPaused;
+        public volatile Exception Error;
         public int Pauses;
         public readonly List<(DateTime From, DateTime To)> Ranges = new();
         public Thread Thread;
@@ -596,7 +637,7 @@ public partial class MainWindow
             for (int k = 0; k < seconds * 10; k++) { if (w.Stop || cts.IsCancellationRequested) return false; Thread.Sleep(100); }
             return true;
         }
-        w.Thread = new Thread(() =>
+        void Watch()
         {
             while (!w.Stop && !cts.IsCancellationRequested)
             {
@@ -637,6 +678,16 @@ public partial class MainWindow
                 ShowBanner(null);
                 Log(T("▶ Quiet again. {0} continues where it stopped (paused {1}).", load.Name, FormatHours((DateTime.Now - from).TotalSeconds)));
                 Notify(T("Test continued"), T("Other apps are quiet again. The test continues where it stopped."), false, true);
+            }
+        }
+        w.Thread = new Thread(() =>
+        {
+            try { Watch(); }
+            catch (Exception ex)
+            {
+                w.Error = ex;
+                try { cts.Cancel(); } catch { }
+                gate.Requested = false;
             }
         }) { IsBackground = true, Name = "LoadWatch" };
         w.Thread.Start();
@@ -783,8 +834,11 @@ public partial class MainWindow
         var run = new AllRun();
         if (!CpusFree() || !Apply(want)) { run.Abort = true; return run; }
         _instDirs ??= ExternalEngines.PrepareInstances(_cores.Count);
-        lock (_storeLock) _store.Pending = pending;
-        SaveStore();
+        lock (_storeLock)
+        {
+            _store.Pending = pending;
+            if (!SaveStore(beforeTest: true)) { _store.Pending = null; run.Abort = true; return run; }
+        }
         _testingCore = -2;
         Ui(() => { StatusText.Text = $"{stage}  ·  {load.Name}"; RefreshCards(); });
         using var testCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -792,12 +846,23 @@ public partial class MainWindow
         var started = DateTime.Now;
         var results = new EngineResult[_cores.Count];
         var threads = new List<Thread>();
+        int failedWorker = -1;
         var sw = Stopwatch.StartNew();
-        for (int i = 0; i < _cores.Count; i++)
+        for (int i = 0; i < _cores.Count && !testCts.IsCancellationRequested; i++)
         {
             int ci = i;
             var lps = load.Two ? _cores[ci].LogicalProcessors : LpsFor(ci, Lp.One);
-            var t = new Thread(() => results[ci] = load.Run(lps, _instDirs[ci], load.Seconds, testCts.Token)) { IsBackground = true };
+            var t = new Thread(() =>
+            {
+                if (testCts.IsCancellationRequested) return;
+                try { results[ci] = load.Run(lps, _instDirs[ci], load.Seconds, testCts.Token); }
+                catch (Exception ex)
+                {
+                    results[ci] = new EngineResult { StartError = ex.Message };
+                    Interlocked.CompareExchange(ref failedWorker, ci, -1);
+                    try { testCts.Cancel(); } catch { }
+                }
+            }) { IsBackground = true };
             threads.Add(t); t.Start();
             Thread.Sleep(150);
         }
@@ -830,6 +895,16 @@ public partial class MainWindow
         lock (_storeLock) _store.Pending = null;
         bool slept = _sleepHappened;
         run.Seconds = sw.Elapsed.TotalSeconds;
+        int worker = Volatile.Read(ref failedWorker);
+        if (worker >= 0)
+        {
+            ExternalEngines.KillAll();   // a worker might have thrown after starting its process
+            run.Bad.Add(worker);
+            run.BadWhy[worker] = T("did not start") + $" ({results[worker].StartError})";
+            Log(T("✖ {0}: {1}. Stopping for safety.", load.Name, BadText(run)));
+            run.Abort = true;   // repeated Bad would otherwise be treated as a CO failure
+            return run;
+        }
         if (cutAt >= 0) Log(T("△ {0}: a computation error appeared after {1}:{2:00}, so the test was stopped on every core right there.", load.Name, (int)cutAt / 60, (int)cutAt % 60));
         run.Passes = results.Select(r => r?.Passes ?? 0).ToArray();
         if (samples > 0) run.Telemetry = $" · {mhzSum / samples:0} MHz (peak {mhzPeak:0})" + (wMax > 0 ? $" · {wMax:0} W" : "") + (tMax > 0 ? $" · {tMax:0} °C" : "");
@@ -879,9 +954,10 @@ public partial class MainWindow
         var r = runAll(load, i => st.Cores[i].Value, new Pending { Core = -1, Value = 0, Load = load.Id, Started = DateTime.Now }, T("Final validation"));
         if (r.Abort) return false;
         if (r.Retry) return true;
-        foreach (var (i, why) in r.Failed) Fail(st, st.Cores[i], why, null);
         if (r.Failed.Count > 0)
         {
+            var testedValues = st.Cores.Select(c => c.Value).ToArray();
+            foreach (var (i, why) in r.Failed) Fail(st, st.Cores[i], why, null, testedValues[i]);
             // one core alone had the error: if this test then crashes the PC, that core is the likely cause
             var only = r.Failed.Count == 1 ? st.Cores[r.Failed.Keys.First()] : null;
             st.SuspectCore = only?.Core; st.SuspectValue = only?.Value ?? 0; st.SuspectLoad = only == null ? null : load.Id; st.SuspectCrashed = false;
@@ -893,7 +969,8 @@ public partial class MainWindow
             if (++_allRetry >= 2)
             {
                 _allRetry = 0;
-                foreach (int i in r.Bad) Fail(st, st.Cores[i], T("{0}: the test on Core {1} ended early or stalled twice in a row", load.Name, i) + $" ({(r.BadWhy.TryGetValue(i, out var bw) ? bw : "?")})", null);
+                var testedValues = st.Cores.Select(c => c.Value).ToArray();
+                foreach (int i in r.Bad) Fail(st, st.Cores[i], T("{0}: the test on Core {1} ended early or stalled twice in a row", load.Name, i) + $" ({(r.BadWhy.TryGetValue(i, out var bw) ? bw : "?")})", null, testedValues[i]);
                 ResetVerifyStages(st); SaveStore(); Ui(RefreshCards); return true;
             }
             Log(T("△ {0}: {1}. Running it again.", load.Name, BadText(r)));
@@ -913,8 +990,11 @@ public partial class MainWindow
     {
         int Want(int i) => st.Cores[i].Value;
         if (!Apply(Want)) return false;
-        lock (_storeLock) _store.Pending = new Pending { Core = -1, Value = 0, Load = "idle", Started = DateTime.Now };
-        SaveStore();
+        lock (_storeLock)
+        {
+            _store.Pending = new Pending { Core = -1, Value = 0, Load = "idle", Started = DateTime.Now };
+            if (!SaveStore(beforeTest: true)) { _store.Pending = null; return false; }
+        }
         Log(T("Idle check started (validation values on all cores, no load, {0} min).", S.IdleMinutes));
         var meter = new ProcLoad(); meter.Sample();
         var recent = new Queue<ProcLoad.Reading>();
@@ -948,7 +1028,11 @@ public partial class MainWindow
                 {
                     lock (_storeLock) _store.Pending = null;
                     var known = wh.Select(w => Whea.CoreOf(w, _smt)).Where(c => c != null).Distinct().ToList();
-                    foreach (int c in known) Fail(st, st.Cores[c], T("WHEA ×{0} during the idle check", wh.Count(w => Whea.CoreOf(w, _smt) == c)), null);
+                    if (known.Count > 0)
+                    {
+                        var testedValues = st.Cores.Select(c => c.Value).ToArray();
+                        foreach (int c in known) Fail(st, st.Cores[c], T("WHEA ×{0} during the idle check", wh.Count(w => Whea.CoreOf(w, _smt) == c)), null, testedValues[c]);
+                    }
                     int unknown = wh.Count(w => Whea.CoreOf(w, _smt) == null);
                     if (unknown > 0) Unattributed(st, T("WHEA ×{0} with an unknown core during the idle check", unknown));
                     if (known.Count > 0 || unknown > 0) { ResetVerifyStages(st); SaveStore(); Ui(RefreshCards); return true; }
@@ -1087,11 +1171,12 @@ public partial class MainWindow
     }
 
     /// <summary>The tested core failed (a computation error belongs to it; a crash is most likely it)</summary>
-    void Fail(AutoState st, AutoCore ac, string why, string testId)
+    void Fail(AutoState st, AutoCore ac, string why, string testId, int? at = null)
     {
         if (st.Mode == "Tune") { Reject(st, ac, why, testId); return; }
+        int old = at ?? ac.Value;
         ac.Failures++;
-        ac.Events.Add($"{DateTime.Now:MM/dd HH:mm}  " + T("error at {0}: {1}", ac.Value, why));
+        ac.Events.Add($"{DateTime.Now:MM/dd HH:mm}  " + T("error at {0}: {1}", old, why));
         if (testId != null) { ac.FailedTests.Remove(testId); ac.FailedTests.Insert(0, testId); }
         ac.CleanPasses = 0;
         ac.PassedLoads.Clear();
@@ -1110,11 +1195,10 @@ public partial class MainWindow
             return;
         }
         // Validation: one step toward 0, then validation continues where it was
-        int old = ac.Value;
         ac.FailedAt = ac.FailedAt == null ? old : Math.Max(ac.FailedAt.Value, old);
         if (ac.Confirmed is int cf && cf <= old) ac.Confirmed = null;   // a later failure withdraws an earlier single-core confirmation
         if (old >= st.MaxValue) { ac.Stopped = true; Log(T("✖ Core {0}: error at {1} ({2}). It fails even at 0, so tuning stops for this core.", ac.Core, old, why)); return; }
-        ac.Value = Math.Min(old + 1, st.MaxValue);
+        ac.Value = Math.Min(Math.Max(ac.Value, old + 1), st.MaxValue);
         ac.SecondsAtValue = 0;
         Log(T("✖ Core {0}: error at {1} ({2}). Back to {3}; {1} and deeper will not be tried again.", ac.Core, old, why, ac.Value));
         if (st.Uniform) Equalize(st);
@@ -1627,12 +1711,8 @@ public partial class MainWindow
             {
                 var oc = runSolo(ac, item, solo);
                 if (oc == Outcome.Abort) return false;
-                if (oc == Outcome.Skip)
-                {
-                    if (++skips > 20) { Log(T("✖ Tests keep failing to start. Stopping.")); return false; }
-                    if (!ac.PassedLoads.Contains(item.Key)) ac.PassedLoads.Add(item.Key);   // not counted as a pass, but do not block the step
-                }
-                continue;   // a failure already moved the core (Reject)
+                if (oc == Outcome.Skip && ++skips > 20) { Log(T("✖ Tests keep failing to start. Stopping.")); return false; }
+                continue;   // skipped tests stay pending; a failure already moved the core (Reject)
             }
             if (soloCheck)
             {

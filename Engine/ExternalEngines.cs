@@ -262,9 +262,9 @@ public static class ExternalEngines
     /// </summary>
     static Thread StartBurst(Process p, Func<bool> stop)
     {
+        var rnd = new Random(Guid.NewGuid().GetHashCode());   // let initialization errors reach the all-core worker
         var t = new Thread(() =>
         {
-            var rnd = new Random(Guid.NewGuid().GetHashCode());
             bool Wait(int ms) { for (int k = 0; k < ms / 50; k++) { if (stop()) return false; Thread.Sleep(50); } return !stop(); }
             try
             {

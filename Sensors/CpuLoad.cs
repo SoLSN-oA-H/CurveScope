@@ -1,67 +1,15 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 
 using static CurveScope.L10n;
 
 namespace CurveScope.Sensors;
 
-/// <summary>
-/// 論理CPUごとの使用率 (Windows の NtQuerySystemInformation: SystemProcessorPerformanceInformation)。
-/// テスト中に「テストが使っていない論理CPU」がどれだけ使われているか = ほかのアプリの負荷、を見るために使う。
-/// </summary>
 public sealed class CpuLoad
 {
-    [StructLayout(LayoutKind.Sequential)]
-    struct Perf { public long Idle, Kernel, User, Dpc, Interrupt; public uint InterruptCount; uint _pad; }
-
-    [DllImport("ntdll.dll")] static extern int NtQuerySystemInformation(int cls, [Out] Perf[] info, int len, out int ret);
-
-    readonly int _n = CurveScope.Engine.CpuFeatures.LogicalCount;
-    Perf[] _prev;
-
-    Perf[] Read()
-    {
-        var a = new Perf[_n];
-        return NtQuerySystemInformation(8, a, Marshal.SizeOf<Perf>() * _n, out _) == 0 ? a : null;
-    }
-
-    /// <summary>前回呼んでからの、論理CPUごとの使用率 (0〜1)。初回・失敗時は null</summary>
-    public double[] Sample()
-    {
-        var now = Read();
-        if (now == null) return null;
-        var prev = _prev; _prev = now;
-        if (prev == null) return null;
-        var r = new double[_n];
-        for (int i = 0; i < _n; i++)
-        {
-            long total = (now[i].Kernel - prev[i].Kernel) + (now[i].User - prev[i].User);   // Kernel には Idle が含まれる
-            long idle = now[i].Idle - prev[i].Idle;
-            r[i] = total <= 0 ? 0 : Math.Clamp(1.0 - (double)idle / total, 0, 1);
-        }
-        return r;
-    }
-
-    /// <summary>指定した論理CPU以外の使用率の合計 (論理CPU何個分か)</summary>
-    public static double OthersBusy(double[] u, ICollection<int> exclude)
-    {
-        if (u == null) return 0;
-        double s = 0;
-        for (int i = 0; i < u.Length; i++) if (!exclude.Contains(i)) s += u[i];
-        return s;
-    }
-
     /// <summary>テスト用のプロセスと自分自身 (数えない)</summary>
     public static bool IsOwn(Process p, int self) =>
         p.Id == self || p.Id == 0 || p.ProcessName is "Idle" or "prime95" || p.ProcessName.StartsWith("y-cruncher") ||
         p.ProcessName.Contains("-ZN") || p.ProcessName.Contains("-P4P");
-
-    /// <summary>いま CPU を多く使っているプロセス (自分とテスト用のプロセスを除く)。2 秒間の CPU 時間の増え方で決める</summary>
-    public static string TopProcesses(int take = 2)
-    {
-        var m = new ProcLoad(); m.Sample(); Thread.Sleep(2000);
-        return m.Sample().Describe(take);
-    }
 }
 
 /// <summary>
@@ -74,15 +22,7 @@ public sealed class ProcLoad
     Dictionary<int, (string name, TimeSpan t)> _prev;
     DateTime _prevAt;
 
-    public sealed record Reading(double Total, List<(string Name, double Lp)> Top)
-    {
-        /// <summary>例: "CrossDeviceService.exe 1.20 個分、webwallpaper64.exe 0.30 個分"。目立つものがなければ null</summary>
-        public string Describe(int take = 2)
-        {
-            var t = Top.Where(x => x.Lp >= 0.1).Take(take).Select(x => $"{x.Name}.exe {x.Lp:0.00}").ToList();
-            return t.Count > 0 ? string.Join(", ", t) : null;
-        }
-    }
+    public sealed record Reading(double Total, List<(string Name, double Lp)> Top);
 
     /// <summary>前回呼んでからの使用量。初回は Total=0</summary>
     public Reading Sample()
