@@ -373,6 +373,16 @@ public partial class MainWindow
             return (st, fin, crashes, steps);
         }
 
+        {
+            var core = new AutoCore { Core = 0, Value = -30, Good = -30, Capped = true };
+            var st = new AutoState { Schema = 5, Mode = "Tune", TunePhase = "Core", Floor = -30, Cores = new() { core } };
+            int tries = 0;
+            bool finished = TuneLoop(st, CancellationToken.None, (_, _, _, _) => new AllRun { Abort = true },
+                (_, _, _) => { tries++; return Outcome.Skip; }, simAll, simSolo);
+            Check(!finished && tries == 21 && core.SoloOk == null && core.PassedLoads.Count == 0,
+                "A skipped single-core test never sets SoloOk and stops after 21 attempts");
+        }
+
         // 2a) Each core has its own limit alone and its own limit with all cores loaded: the result must be the shallower of the two
         foreach (bool crash in new[] { false, true })
         foreach (var (start, solo, tg) in new[] {
@@ -542,6 +552,16 @@ public partial class MainWindow
             int heavy = _loads.Count(l => l.Stage == 'H'), light = _loads.Count(l => l.Stage == 'L');
             Check(req.Count == heavy * v.RequiredRounds + light * v.LightRounds && req.FindIndex(i => i.L.Stage == 'L') > req.FindLastIndex(i => i.L.Stage == 'H'),
                 $"Validation alone: heavy {heavy}×{v.RequiredRounds} then light {light}×{v.LightRounds} = {req.Count} items");
+        }
+
+        {
+            var v = new AutoState { Schema = 5, Mode = "Verify", Uniform = true, VerifyStage = "AllCore",
+                Cores = Enumerable.Range(0, 2).Select(i => new AutoCore { Core = i, Value = -1, Confirmed = -1 }).ToList() };
+            var run = new AllRun();
+            run.Failed[0] = run.Failed[1] = "sim error";
+            bool continued = VerifyAllCore(v, simAll[0], CancellationToken.None, (_, _, _, _) => run);
+            Check(continued && v.AllCorePassed.Count == 0 && v.Cores.All(c => c.FailedAt == -1 && c.Value == 0 && c.Confirmed == null && !c.Stopped),
+                "Two simultaneous uniform validation failures at -1 are both recorded at -1 and move all cores to 0 without stopping");
         }
 
         // 3b) Validation: a crash in the all-core test that one core had just failed with an error moves only that core (once);

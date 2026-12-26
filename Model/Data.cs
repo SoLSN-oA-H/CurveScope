@@ -199,10 +199,10 @@ public sealed class Store
     }
 
     /// <summary>Write fully to disk before replacing, so a freeze + hard reset cannot lose the record.</summary>
-    public void Save()
+    public bool Save()
     {
+        if (LoadFailed) return false;   // the file on disk could not be read: keep it rather than replace it with this empty record
         Directory.CreateDirectory(Dir);
-        if (LoadFailed) return;   // the file on disk could not be read: keep it rather than replace it with this empty record
         Snapshot();
         string tmp = FilePath + ".tmp";
         var bytes = JsonSerializer.SerializeToUtf8Bytes(this, Opt);
@@ -219,6 +219,7 @@ public sealed class Store
             FlushFileBuffers(h);
         }
         catch { }
+        return true;
     }
 
     /// <summary>

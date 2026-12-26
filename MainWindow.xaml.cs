@@ -1128,11 +1128,17 @@ public partial class MainWindow : Window
     }
 
     // ================================================================== Common
-    void SaveStore()
+    bool SaveStore(bool beforeTest = false)
     {
         lock (_storeLock)
         {
-            try { _store.Save(); } catch (Exception ex) { Log(T("Could not save the record: {0}", ex.Message)); }
+            try
+            {
+                if (_store.Save()) return true;
+                if (beforeTest) Log(T("✖ The existing record could not be read, so the test stops without overwriting it."));
+            }
+            catch (Exception ex) { Log((beforeTest ? "✖ " : "") + T("Could not save the record: {0}", ex.Message)); }
+            return false;
         }
     }
 

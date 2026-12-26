@@ -80,7 +80,7 @@ public static class CpuFeatures
     {
         var map = new Dictionary<int, int>();
         if (!X86Base.IsSupported) return map;
-        var t = new Thread(() =>
+        void ReadIds()
         {
             using var self = System.Diagnostics.Process.GetCurrentProcess();
             IntPtr before = IntPtr.Zero;
@@ -117,6 +117,10 @@ public static class CpuFeatures
                 }
             }
             finally { try { if (before != IntPtr.Zero) self.ProcessorAffinity = before; } catch { } }
+        }
+        var t = new Thread(() =>
+        {
+            try { ReadIds(); } catch { }   // report any missing IDs as unknown, not as another CPU's ID
         }) { IsBackground = true };
         t.Start();
         t.Join(5000);
